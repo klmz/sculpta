@@ -36,11 +36,13 @@ pub struct Shape {
     pub tris: Option<usize>,
     pub mesh_strokes: Vec<MeshStroke>,
     pub attach: Option<String>,
+    /// skin weight method for this part (`rig(weights=...)`); None = scene default
+    pub weights: Option<crate::rig::WeightMode>,
 }
 
 impl Shape {
     pub fn of(node: NodeRef) -> Shape {
-        Shape { node, bones: vec![], mat: None, voxel: None, smooth: None, tris: None, mesh_strokes: vec![], attach: None }
+        Shape { node, bones: vec![], mat: None, voxel: None, smooth: None, tris: None, mesh_strokes: vec![], attach: None, weights: None }
     }
     pub fn with_node(&self, node: NodeRef) -> Shape {
         let mut s = self.clone();
@@ -158,6 +160,8 @@ pub struct Program {
     pub poses: Vec<PoseDecl>,
     pub unit: Option<String>,
     pub voxel: Option<f64>,
+    /// scene default skin weight method (`rig(weights=...)` without a shape)
+    pub weights: Option<crate::rig::WeightMode>,
 }
 
 pub struct Interp {

@@ -10,7 +10,7 @@ Differences from the original plan:
 - WASM uses a plain C ABI and a 60-line JS loader instead of wasm-bindgen (no dependency, smaller).
 - `mirror` is a union with the reflection (what people expect); `fold` is the fast keep-the-+side version for creatures.
 - Mesher is marching tetrahedra, not marching cubes: no ambiguous cases, so manifold by construction.
-- Weights: radius-scaled distance for parts that carry bones, nearest-point transfer for everything else. Heat diffusion is still open.
+- Weights: bone heat (surface diffusion from the closest visible bone, patch-level CG + Gauss-Seidel, ~0.3 s for the horse) for parts that carry bones, radius-scaled distance as `rig(weights="distance")`, nearest-point transfer for everything else. `quadruped()` skeleton template.
 
 Open next: speed (horse: ~2 s native, ~3.7 s WASM; decimation and projection dominate), heat weights, MCP server, Forma Review integration, quad remesh, skeleton templates.
 

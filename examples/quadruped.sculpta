@@ -1,0 +1,28 @@
+# Roe deer from the quadruped template. Metres, Z up, head toward +X, ground at z = 0.
+# quadruped() gives a rigged body with standard bones (spine, neck, head, ears, tail, scapula/upperarm/
+# forearm/fcannon/fpastern and pelvis/thigh/shin/hcannon/hpastern per side); add masses and strokes on +y, then fold(y).
+units("m")
+resolution(0.008)
+
+h = 0.75
+base = quadruped(height=h, length=0.78, girth=0.12, neck=0.36, neck_angle=55, head=0.22, head_angle=-50,
+                 tail=0.1, tail_angle=-55, leg=0.016, width=0.065, ears=0.11)
+
+rump  = ellipsoid(0.10, 0.07, 0.07, at=(-0.27, 0.03, 0.66))
+chest = ellipsoid(0.08, 0.07, 0.10, at=(0.27, 0, 0.56))
+thigh = ellipsoid(0.08, 0.035, 0.10, at=(-0.25, 0.07, 0.50), rot=(0, 15, 0))
+snout = ellipsoid(0.07, 0.032, 0.036, at=(0.625, 0, 0.815), rot=(0, 50, 0))
+
+body = blend(0.03, base, rump, chest, thigh, snout)
+  | deflate(at=(-0.02, 0.12, 0.47), r=0.10, amt=0.012)               # tucked-up flank
+  | inflate(at=(0.24, 0.10, 0.66), r=0.06, amt=0.008)                # shoulder
+  | crease(path=smooth_path([(0.685, 0.02, 0.79), (0.67, 0.03, 0.77)]), r=0.008, depth=0.006)   # nostril
+  | fold(y)
+  | mat("coat", color=(0.55, 0.36, 0.2), roughness=0.8)
+
+eye_l = sphere(0.011, at=(0.565, 0.036, 0.915)) | mat("eye", color=(0.03, 0.02, 0.02), roughness=0.1) | mesh(voxel=0.003) | attach("head")
+eye_r = sphere(0.011, at=(0.565, -0.036, 0.915)) | mat("eye", color=(0.03, 0.02, 0.02), roughness=0.1) | mesh(voxel=0.003) | attach("head")
+
+pose("walk", upperarm_l=(0, -20, 0), forearm_l=(0, 25, 0), upperarm_r=(0, 15, 0), thigh_l=(0, 15, 0), thigh_r=(0, -18, 0), shin_r=(0, -20, 0))
+pose("graze", neck_1=(0, 50, 0), neck_2=(0, 25, 0), head=(0, 10, 0))
+pose("leap", upperarm_l=(0, -55, 0), upperarm_r=(0, -50, 0), forearm_l=(0, 100, 0), forearm_r=(0, 95, 0), thigh_l=(0, 35, 0), thigh_r=(0, 30, 0), shin_l=(0, -25, 0), shin_r=(0, -25, 0), neck_1=(0, -10, 0))

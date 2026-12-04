@@ -54,9 +54,12 @@ Reviewer pins give a point and a surface normal in this same frame: feed them st
 - `mesh(voxel=, smooth=2, tris=)`: per-part resolution, smoothing rounds, target triangles (default: a third of the raw count). `resolution(voxel)` sets the scene default (otherwise scene size / 250).
 - `bone(name, head, tail, parent=, r=)`: extra bone without flesh.
 - `attach(bone)`: the whole part follows one bone rigidly (eyes, hooves, armour plates).
-- Weights: parts that carry bones get automatic weights (distance to each bone scaled by its flesh radius). Other parts copy weights from the nearest point of the biggest skinned part.
+- Weights: parts that carry bones get automatic weights, max 4 per vertex. Default `heat` (like Blender's automatic weights): each vertex is tied to its closest visible bone of that part (distance over flesh radius, the segment must stay inside the solid), and heat diffuses over the surface, so weights follow the skin and never jump across a gap (inner thighs, leg vs belly). `shape | rig(weights="distance")` (or `rig(weights="distance")` for the whole scene) uses the older distance-to-bone weights. Other parts copy weights from the nearest point of the biggest skinned part.
 - `pose("walk", bone=(rx, ry, rz), ...)`: a test pose (degrees, about the bone's head); `--poses` renders rest + every pose.
 - `reference(view, "file.png", height, center=0, ground=0, opacity=0.45)`: draw a picture behind a view (`side`, `front`, `back`, `top`); `height` model units span the image height, its bottom edge sits at `ground`. The CLI then reports a silhouette match per view.
+
+## Templates
+`quadruped(height=1.6, length=height, girth=0.19*height, neck=0.45*height, neck_angle=50, head=0.36*height, head_angle=-60, tail=0.45*height, tail_angle=-70, leg=0.03*height, width=girth/2, ears=0.08*height, k=girth/4)`: a rigged four-legged body, horse proportions by default. `height` is at the withers, `length` from chest to buttock, `girth` the barrel radius, `leg` the cannon radius, `width` half the distance between left and right legs, angles in degrees from horizontal (`tail_angle` measured backwards), `tail=0` / `ears=0` leave them out. Bones: `spine_1..3` (rear to front), `neck_1..2`, `head`, `ear_l`, `tail_1..3`; front `scapula_l upperarm_l forearm_l fcannon_l fpastern_l` (shoulder, elbow, knee, fetlock), hind `pelvis_l thigh_l shin_l hcannon_l hpastern_l` (hip, stifle, hock, fetlock), and the `_r` mirrors. It comes folded (both sides); blend masses onto it, add strokes on +y and end with `| fold(y)` as usual. See `examples/quadruped.sculpta`.
 
 ## Output
 `sculpta eval [--no-strict] [--render p.png] [--views side,front,top,iso] [--size 800] [--poses poses.png] [--out m.glb|.obj|.stl] [--coarse 2] file.sculpta`

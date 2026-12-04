@@ -240,3 +240,125 @@ pose("bend", spine_2=(30, 0, 0))
     let top = |set: &Vec<(Vec<sculpta::math::V3>, Vec<sculpta::math::V3>)>| set[0].0.iter().map(|p| p.y.abs()).fold(0.0, f64::max);
     assert!(top(&bent) > top(&rest) + 0.1);
 }
+
+/// Weight of one bone at a vertex (0 when it is not among the 4 influences).
+fn bone_w(s: &sculpta::Scene, part: usize, v: usize, bone: &str) -> f32 {
+    let bi = s.bones.iter().position(|b| b.name == bone).unwrap();
+    s.parts[part].weights.as_ref().unwrap()[v].iter().filter(|e| e.0 as usize == bi).map(|e| e.1).sum()
+}
+
+/// Two legs a hand apart under a torso: heat weights stay on their own leg.
+const LEGS: &str = r#"
+resolution(0.025)
+torso = chain([(-0.5, 0, 1.0, 0.28), (0.5, 0, 1.0, 0.28)], name="spine")
+leg = chain([(0, 0.13, 0.9, 0.1), (0, 0.13, 0.45, 0.1), (0, 0.13, 0.05, 0.09)], name="leg_l", parent="spine")
+body = blend(0.05, torso, leg) | fold(y)
+"#;
+
+#[test]
+fn heat_weights_are_normalised_local_and_symmetric() {
+    let s = eval(LEGS, &quick()).unwrap();
+    let p = &s.parts[0];
+    let w = p.weights.as_ref().unwrap();
+    for ws in w {
+        let sum: f32 = ws.iter().map(|x| x.1).sum();
+        assert!((sum - 1.0).abs() < 1e-4, "{ws:?}");
+        assert!(ws.iter().all(|x| x.1 >= 0.0));
+    }
+    let pos = &p.mesh.pos;
+    let mut n_low = 0;
+    for (i, q) in pos.iter().enumerate() {
+        // lower leg belongs to its leg
+        if q.z < 0.4 && q.y > 0.0 {
+            let own = bone_w(&s, 0, i, "leg_1_l") + bone_w(&s, 0, i, "leg_2_l");
+            assert!(own > 0.95, "vertex {q:?}: {:?}", w[i]);
+            n_low += 1;
+        }
+        // the inner side of the left leg gets nothing from the right leg across the 6 cm gap
+        if q.z > 0.3 && q.z < 0.6 && q.y > 0.02 && q.y < 0.06 {
+            let other = bone_w(&s, 0, i, "leg_1_r") + bone_w(&s, 0, i, "leg_2_r");
+            assert!(other < 0.01, "inner thigh {q:?}: {:?}", w[i]);
+        }
+    }
+    assert!(n_low > 50);
+    // left/right symmetry: compare each +y vertex with the nearest mirrored vertex
+    let mut diff = 0.0;
+    let mut count = 0;
+    for (i, q) in pos.iter().enumerate() {
+        if q.y < 0.05 {
+            continue;
+        }
+        let m = sculpta::math::v3(q.x, -q.y, q.z);
+        let j = (0..pos.len()).min_by(|&a, &b| (pos[a] - m).len2().total_cmp(&(pos[b] - m).len2())).unwrap();
+        for (l, r) in [("leg_1_l", "leg_1_r"), ("leg_2_l", "leg_2_r"), ("spine", "spine")] {
+            diff += (bone_w(&s, 0, i, l) - bone_w(&s, 0, j, r)).abs() as f64;
+            count += 1;
+        }
+    }
+    assert!(diff / (count as f64) < 0.03, "mean asymmetry {}", diff / count as f64);
+}
+
+#[test]
+fn heat_beats_distance_across_a_gap_and_is_deterministic() {
+    let heat = eval(LEGS, &quick()).unwrap();
+    let dist = eval(&format!("{LEGS}\nrig(weights=\"distance\")\n"), &quick()).unwrap();
+    let leak = |s: &sculpta::Scene| -> f32 {
+        let pos = &s.parts[0].mesh.pos;
+        (0..pos.len())
+            .filter(|&i| pos[i].z > 0.3 && pos[i].z < 0.6 && pos[i].y > 0.02 && pos[i].y < 0.06)
+            .map(|i| bone_w(s, 0, i, "leg_1_r") + bone_w(s, 0, i, "leg_2_r"))
+            .fold(0.0, f32::max)
+    };
+    assert!(leak(&dist) > 0.02, "distance weights should leak across the gap");
+    assert!(leak(&heat) < 0.01);
+    let again = eval(LEGS, &quick()).unwrap();
+    assert_eq!(heat.parts[0].weights, again.parts[0].weights);
+    // per part setting wins over nothing; bad values are errors
+    assert!(eval("body = sphere(1) | rig(weights=\"warm\")", &quick()).is_err());
+}
+
+#[test]
+fn quadruped_template_has_standard_skeleton() {
+    let s = eval("resolution(0.03)\nbody = quadruped(height=1.5)\n", &quick()).unwrap();
+    let names: Vec<&str> = s.bones.iter().map(|b| b.name.as_str()).collect();
+    for n in [
+        "spine_1",
+        "spine_3",
+        "neck_2",
+        "head",
+        "ear_l",
+        "ear_r",
+        "tail_3",
+        "scapula_l",
+        "upperarm_l",
+        "forearm_l",
+        "fcannon_l",
+        "fpastern_r",
+        "pelvis_r",
+        "thigh_r",
+        "shin_r",
+        "hcannon_l",
+        "hpastern_l",
+    ] {
+        assert!(names.contains(&n), "missing {n} in {names:?}");
+    }
+    assert_eq!(s.bones.len(), 31);
+    let bone = |n: &str| s.bones.iter().find(|b| b.name == n).unwrap();
+    assert_eq!(bone("forearm_r").parent.as_deref(), Some("upperarm_r"));
+    assert_eq!(bone("thigh_l").parent.as_deref(), Some("pelvis_l"));
+    assert!((bone("shin_l").head.y + bone("shin_r").head.y).abs() < 1e-9);
+    // joint order: elbow above knee above fetlock; stifle in front of the hock (hind leg zig-zag)
+    assert!(bone("forearm_l").head.z > bone("fcannon_l").head.z && bone("fcannon_l").head.z > bone("fpastern_l").head.z);
+    assert!(bone("shin_l").head.x > bone("hcannon_l").head.x);
+    let p = &s.parts[0];
+    assert_eq!(p.inv.components, 1);
+    let b = p.inv.bounds;
+    assert!(b.lo.z.abs() < 0.03, "feet on the ground: {b:?}");
+    assert!(b.hi.z > 1.5 && b.hi.z < 2.3, "{b:?}");
+    // fold again with extra mass: no duplicate bones; options drop ears and tail
+    let s2 = eval("resolution(0.04)\nbody = blend(0.05, quadruped(), sphere(0.2, at=(0, 0.2, 1.2))) | fold(y)\n", &quick()).unwrap();
+    assert_eq!(s2.bones.len(), 31);
+    let s3 = eval("resolution(0.04)\nbody = quadruped(ears=0, tail=0)\n", &quick()).unwrap();
+    assert_eq!(s3.bones.len(), 31 - 5);
+    assert!(eval("body = quadruped(wings=2)", &quick()).is_err());
+}

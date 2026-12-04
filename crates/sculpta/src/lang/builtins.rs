@@ -166,6 +166,9 @@ pub fn table() -> Vec<(&'static str, Builtin)> {
         ("resolution", f_resolution),
         ("reference", f_reference),
         ("print", f_print),
+        // rigging settings and skeleton templates
+        ("rig", f_rig),
+        ("quadruped", super::templates::f_quadruped),
     ]
 }
 
@@ -535,6 +538,7 @@ fn combine_meta(shapes: &[Rc<Shape>], node: field::NodeRef) -> Shape {
         s.smooth = s.smooth.or(sh.smooth);
         s.tris = s.tris.or(sh.tris);
         s.mesh_strokes.extend(sh.mesh_strokes.iter().cloned());
+        s.weights = s.weights.or(sh.weights);
     }
     s
 }
@@ -847,6 +851,33 @@ b!(f_reference, |it, a| {
     it.prog.references.push(RefDecl { view, file, height, center, ground, opacity });
     Ok(Val::None)
 });
+/// `shape | rig(weights="heat"|"distance")` for one part, or `rig(weights=...)` as the scene default.
+fn f_rig(it: &mut Interp, pos: Vec<Val>, named: Vec<(String, Val)>) -> R {
+    let shape = match pos.first() {
+        Some(Val::Shape(s)) => Some(s.clone()),
+        Some(o) => return Err(format!("rig: expected a shape, got a {}", o.type_name())),
+        None => None,
+    };
+    let mut mode = None;
+    for (n, v) in &named {
+        match n.as_str() {
+            "weights" => mode = Some(rig::WeightMode::parse(&v.str()?)?),
+            _ => return Err(format!("unknown argument '{n}'")),
+        }
+    }
+    match shape {
+        Some(s) => {
+            let mut out = (*s).clone();
+            out.weights = mode.or(out.weights);
+            Ok(Val::Shape(Rc::new(out)))
+        }
+        None => {
+            it.prog.weights = mode.or(it.prog.weights);
+            Ok(Val::None)
+        }
+    }
+}
+
 fn f_print(_i: &mut Interp, pos: Vec<Val>, _n: Vec<(String, Val)>) -> R {
     let s: Vec<String> = pos.iter().map(show).collect();
     eprintln!("{}", s.join(" "));

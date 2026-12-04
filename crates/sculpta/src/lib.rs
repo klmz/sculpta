@@ -3,7 +3,13 @@
 //! A short script (bones, soft shapes, sculpt strokes) becomes clean, watertight, rigged meshes.
 //! See `SPEC.md` for the language.
 
-#![allow(clippy::redundant_closure_call, clippy::type_complexity, clippy::needless_range_loop, clippy::manual_is_multiple_of, clippy::for_kv_map)]
+#![allow(
+    clippy::redundant_closure_call,
+    clippy::type_complexity,
+    clippy::needless_range_loop,
+    clippy::manual_is_multiple_of,
+    clippy::for_kv_map
+)]
 
 pub mod decimate;
 pub mod export;

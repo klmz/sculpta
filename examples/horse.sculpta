@@ -1,0 +1,58 @@
+# Horse, rig-ready. Metres, Z up, head toward +X, ground at z = 0.
+# Everything is built on the +y side and folded with mirror(y), so strokes and legs appear on both sides.
+units("m")
+resolution(0.011)
+
+coat = (0.42, 0.25, 0.13)
+dark = (0.08, 0.06, 0.05)
+
+# ---- skeleton-carrying flesh: chain((x, y, z, radius) ...) makes round cones and one bone per segment
+torso = chain([(-0.74, 0, 1.24, 0.25), (-0.40, 0, 1.18, 0.29), (0.00, 0, 1.13, 0.32), (0.36, 0, 1.17, 0.30), (0.62, 0, 1.20, 0.23)], name="torso", k=0.1)
+neck  = chain([(0.56, 0, 1.30, 0.21), (0.76, 0, 1.62, 0.15), (0.94, 0, 1.90, 0.105)], name="neck", parent="torso_4", k=0.08)
+head  = chain([(0.97, 0, 1.94, 0.10), (1.09, 0, 1.79, 0.098), (1.27, 0, 1.55, 0.066), (1.34, 0, 1.46, 0.068)], name="head", parent="neck_2", k=0.06)
+ear   = chain([(0.955, 0.065, 1.99, 0.03), (0.94, 0.085, 2.13, 0.007)], name="ear_l", parent="head_1")
+fleg  = chain([(0.50, 0.15, 1.08, 0.12), (0.48, 0.155, 0.92, 0.095), (0.50, 0.16, 0.52, 0.056), (0.51, 0.16, 0.17, 0.05), (0.545, 0.16, 0.075, 0.046)], name="fleg_l", parent="torso_4", k=0.04)
+hleg  = chain([(-0.60, 0.15, 1.18, 0.19), (-0.44, 0.155, 0.90, 0.115), (-0.70, 0.155, 0.58, 0.066), (-0.665, 0.155, 0.17, 0.05), (-0.625, 0.155, 0.075, 0.046)], name="hleg_l", parent="torso_1", k=0.05)
+
+# ---- extra masses (no bones): hindquarters, withers, chest, jowl, thigh, gaskin, forearm
+rump    = ellipsoid(0.26, 0.24, 0.24, at=(-0.62, 0.06, 1.32))
+withers = ellipsoid(0.20, 0.12, 0.12, at=(0.40, 0, 1.43), rot=(0, -10, 0))
+chest   = ellipsoid(0.12, 0.17, 0.20, at=(0.62, 0, 1.13))
+jowl    = ellipsoid(0.11, 0.09, 0.12, at=(1.00, 0.02, 1.80), rot=(0, -35, 0))
+thigh   = ellipsoid(0.20, 0.09, 0.24, at=(-0.55, 0.20, 1.02), rot=(0, 15, 0))
+gaskin  = ellipsoid(0.09, 0.06, 0.15, at=(-0.60, 0.16, 0.75), rot=(0, -35, 0))
+forearm = ellipsoid(0.075, 0.06, 0.17, at=(0.485, 0.16, 0.80))
+
+body = blend(0.07, torso, neck, head, ear, fleg, hleg, rump, withers, chest, jowl, thigh, gaskin, forearm)
+  # muscle and bone landmarks
+  | inflate(at=(0.56, 0.20, 1.24), r=0.16, amt=0.02)                 # shoulder
+  | inflate(at=(-0.66, 0.20, 1.36), r=0.18, amt=0.015)               # point of hip / croup
+  | crease(path=smooth_path([(-0.88, 0.04, 1.35), (-0.74, 0.17, 1.30), (-0.62, 0.26, 1.10)]), r=0.05, depth=0.008, falloff="smooth")  # hamstring line
+  | crease(path=smooth_path([(0.66, 0.22, 1.38), (0.60, 0.23, 1.12), (0.55, 0.19, 0.98)]), r=0.04, depth=0.008, falloff="smooth")    # shoulder blade edge
+  | crease(path=smooth_path([(0.12, 0.29, 0.90), (-0.25, 0.30, 0.93)]), r=0.05, depth=0.006, falloff="smooth")                       # belly line
+  # head: flat cheeks, eye socket, nostrils, mouth
+  | flatten(at=(1.08, 0.115, 1.76), r=0.11, normal=(0, 1, 0), amt=0.7)
+  | deflate(at=(1.07, 0.105, 1.86), r=0.04, amt=0.012)
+  | crease(path=bezier([(1.36, 0.040, 1.50), (1.385, 0.055, 1.47), (1.37, 0.045, 1.43)], 10), r=0.016, depth=0.016)
+  | crease(path=bezier([(1.38, 0.0, 1.40), (1.33, 0.05, 1.405), (1.27, 0.055, 1.43)], 10), r=0.012, depth=0.01)
+  | mirror(y)
+  | mat("coat", color=coat, roughness=0.7)
+
+eye_l = sphere(0.024, at=(1.072, 0.098, 1.862)) | mat("eye", color=(0.03, 0.02, 0.02), roughness=0.1) | attach("head_1")
+eye_r = sphere(0.024, at=(1.072, -0.098, 1.862)) | mat("eye", color=(0.03, 0.02, 0.02), roughness=0.1) | attach("head_1")
+
+def hoof(x, y, bone) = capsule((x, y, 0.07), (x + 0.012, y, 0.03), 0.05, 0.064)
+  | carve(box(0.4, 0.4, 0.2, at=(x, y, -0.1)))
+  | mat("hoof", color=(0.12, 0.10, 0.09), roughness=0.4) | attach(bone)
+hoof_fl = hoof(0.545, 0.16, "fleg_4_l")
+hoof_fr = hoof(0.545, -0.16, "fleg_4_r")
+hoof_hl = hoof(-0.625, 0.155, "hleg_4_l")
+hoof_hr = hoof(-0.625, -0.155, "hleg_4_r")
+
+mane = chain([(0.40, 0, 1.53, 0.025), (0.63, 0, 1.70, 0.04), (0.85, 0, 1.95, 0.035), (0.95, 0, 2.03, 0.025), (1.03, 0, 1.96, 0.022)], k=0.03)
+  | mat("hair", color=dark, roughness=0.9)
+tail = chain([(-0.85, 0, 1.42, 0.035), (-0.95, 0, 1.33, 0.04), (-1.00, 0, 1.05, 0.055), (-0.97, 0, 0.62, 0.075)], name="tail", parent="torso_1", k=0.04)
+  | mat("hair", color=dark, roughness=0.9)
+
+pose("walk", fleg_1_l=(0, -18, 0), fleg_3_l=(0, 30, 0), fleg_1_r=(0, 14, 0), hleg_1_l=(0, 16, 0), hleg_1_r=(0, -14, 0), hleg_3_r=(0, 25, 0), neck_1=(0, 8, 0))
+pose("graze", neck_1=(0, 45, 0), neck_2=(0, 20, 0), head_1=(0, 10, 0))

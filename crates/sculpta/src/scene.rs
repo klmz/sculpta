@@ -86,16 +86,18 @@ pub fn mesh_shape(node: &NodeRef, shape: &Shape, voxel: f64) -> Mesh {
     }
     lap("decimate");
     let rounds = shape.smooth.unwrap_or(2);
+    // the vertices move only slightly between rounds: reuse the projection directions
+    let mut grads = Vec::new();
     for _ in 0..rounds {
         m.taubin(1, None);
-        m.project(node, voxel, 2);
+        m.project_cached(node, voxel, 2, &mut grads);
     }
     for st in &shape.mesh_strokes {
         let w: Vec<f64> = m.pos.iter().map(|p| st.amt.clamp(0.0, 1.0) * Falloff::Smooth.w((*p - st.at).len() / st.r)).collect();
         m.taubin(st.iters, Some(&w));
     }
     lap("smooth");
-    m.col = m.pos.iter().map(|p| node.color(*p)).collect();
+    m.col = node.colors(&m.pos);
     lap("color");
     m
 }

@@ -29,6 +29,33 @@ impl Default for MeshOpts {
     }
 }
 
+/// Sub-blocks of a block (of 2 * SUB, then SUB cells) are tested on their own before their
+/// corners are evaluated.
+const SUB: usize = 2;
+
+/// Multiplicative hasher for the edge-vertex map (keys are already well spread grid ids).
+/// Only lookups go through the map, never iteration, so the output does not depend on it.
+#[derive(Default, Clone, Copy)]
+struct EdgeHasher(u64);
+
+impl std::hash::Hasher for EdgeHasher {
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.write_u64(b as u64);
+        }
+    }
+    #[inline]
+    fn write_u64(&mut self, x: u64) {
+        self.0 = (self.0 ^ x).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    }
+    #[inline]
+    fn finish(&self) -> u64 {
+        self.0 ^ (self.0 >> 29)
+    }
+}
+
+type EdgeMap = HashMap<u64, u32, std::hash::BuildHasherDefault<EdgeHasher>>;
+
 /// Turn a field into a triangle mesh with spacing `voxel`.
 pub fn polygonize(root: &Node, voxel: f64) -> Mesh {
     let h = voxel;
@@ -44,79 +71,168 @@ pub fn polygonize(root: &Node, voxel: f64) -> Mesh {
     let gpos = |i: usize, j: usize, k: usize| origin + v3(i as f64 * h, j as f64 * h, k as f64 * h);
 
     let mut mesh = Mesh::default();
-    let mut edge_vert: HashMap<(u64, u64), u32> = HashMap::new();
+    let mut edge_vert = EdgeMap::default();
     let bs = BLOCK;
     let half_diag = (3.0f64).sqrt() * (bs as f64) * h * 0.5;
     let safety = 1.25 * half_diag + 2.0 * h;
-    let mut vals = vec![0.0f64; (bs + 1) * (bs + 1) * (bs + 1)];
-    let vi = |a: usize, b: usize, c: usize| a + b * (bs + 1) + c * (bs + 1) * (bs + 1);
+    // strokes (flatten, grab, ...) and lofts can change faster than true distance, so the
+    // small-block skips use a wider margin than the 1.25 a pure distance field would need
+    let sub_safety = 2.5 * (3.0f64).sqrt() * (SUB as f64) * h * 0.5 + 2.0 * h;
+    let quad_safety = 2.5 * (3.0f64).sqrt() * (2 * SUB) as f64 * h * 0.5 + 2.0 * h;
+    let lim = 2.0 * h;
+    let side = bs + 1;
+    let vi = |a: usize, b: usize, c: usize| a + b * side + c * side * side;
+    // corner values of the blocks in this z layer and the previous one, so shared block faces are
+    // evaluated once (NaN = not evaluated)
+    let (nbx, nby) = (cx.div_ceil(bs), cy.div_ceil(bs));
+    let mut layers: [Vec<Option<Vec<f64>>>; 2] = [vec![None; nbx * nby], vec![None; nbx * nby]];
+    let mut pool: Vec<Vec<f64>> = Vec::new();
+    let mut subs: Vec<(usize, usize, usize, usize, usize, usize)> = Vec::with_capacity(8);
 
-    let mut bk = 0;
-    while bk < cz {
-        let mut bj = 0;
-        while bj < cy {
-            let mut bi = 0;
-            while bi < cx {
+    for (bkn, bk) in (0..cz).step_by(bs).enumerate() {
+        let (cur, prev) = (bkn & 1, (bkn + 1) & 1);
+        for slot in layers[cur].iter_mut() {
+            if let Some(v) = slot.take() {
+                pool.push(v);
+            }
+        }
+        for (bjn, bj) in (0..cy).step_by(bs).enumerate() {
+            for (bin, bi) in (0..cx).step_by(bs).enumerate() {
                 let (ei, ej, ek) = ((bi + bs).min(cx), (bj + bs).min(cy), (bk + bs).min(cz));
                 let centre = (gpos(bi, bj, bk) + gpos(ei, ej, ek)) * 0.5;
                 let v = root.eval(centre, safety);
                 if v.abs() > safety {
-                    bi += bs;
                     continue;
                 }
-                // corner values for this block
-                let lim = 2.0 * h;
-                for c in 0..=(ek - bk) {
-                    for bb in 0..=(ej - bj) {
-                        for a in 0..=(ei - bi) {
-                            let mut f = root.eval(gpos(bi + a, bj + bb, bk + c), lim);
-                            if f == 0.0 {
-                                f = 1e-12;
+                let slot = bin + bjn * nbx;
+                let mut vals = pool.pop().unwrap_or_else(|| vec![0.0; side * side * side]);
+                vals.fill(f64::NAN);
+                let (na, nb, nc) = (ei - bi, ej - bj, ek - bk);
+                // borrow the faces shared with the -x, -y and -z neighbours
+                if bin > 0 {
+                    if let Some(o) = &layers[cur][slot - 1] {
+                        for c in 0..=nc {
+                            for bb in 0..=nb {
+                                vals[vi(0, bb, c)] = o[vi(bs, bb, c)];
                             }
-                            vals[vi(a, bb, c)] = f;
                         }
                     }
                 }
-                for c in 0..(ek - bk) {
-                    for bb in 0..(ej - bj) {
-                        for a in 0..(ei - bi) {
-                            let mut cv = [0.0f64; 8];
-                            let mut ids = [0u64; 8];
-                            let mut ps = [V3::ZERO; 8];
-                            let mut any_in = false;
-                            let mut any_out = false;
-                            for corner in 0..8 {
-                                let (dx, dy, dz) = (corner & 1, (corner >> 1) & 1, (corner >> 2) & 1);
-                                let f = vals[vi(a + dx, bb + dy, c + dz)];
-                                cv[corner] = f;
-                                if f < 0.0 {
-                                    any_in = true
-                                } else {
-                                    any_out = true
-                                }
-                                let (gi, gj, gk) = (bi + a + dx, bj + bb + dy, bk + c + dz);
-                                ids[corner] = gid(gi, gj, gk);
-                                ps[corner] = gpos(gi, gj, gk);
+                if bjn > 0 {
+                    if let Some(o) = &layers[cur][slot - nbx] {
+                        for c in 0..=nc {
+                            for a in 0..=na {
+                                vals[vi(a, 0, c)] = o[vi(a, bs, c)];
                             }
-                            if !(any_in && any_out) {
+                        }
+                    }
+                }
+                if bkn > 0 {
+                    if let Some(o) = &layers[prev][slot] {
+                        for bb in 0..=nb {
+                            for a in 0..=na {
+                                vals[vi(a, bb, 0)] = o[vi(a, bb, bs)];
+                            }
+                        }
+                    }
+                }
+                // Test sub-blocks of 4 and then 2 cells on their own and evaluate only the corners
+                // the surface can be near. A full sub-block's centre is a grid point inside this
+                // block, so its value is kept as that corner's value.
+                let probe = |vals: &mut [f64], r: [usize; 6], safety: f64| -> bool {
+                    let [sa, sb, sc, ea, eb, ec] = r;
+                    let centre = (gpos(bi + sa, bj + sb, bk + sc) + gpos(bi + ea, bj + eb, bk + ec)) * 0.5;
+                    let mut v = root.eval(centre, safety);
+                    let full = (ea - sa) % 2 == 0 && (eb - sb) % 2 == 0 && (ec - sc) % 2 == 0;
+                    if full {
+                        let x = &mut vals[vi((sa + ea) / 2, (sb + eb) / 2, (sc + ec) / 2)];
+                        if x.is_nan() {
+                            if v == 0.0 {
+                                v = 1e-12;
+                            }
+                            *x = v;
+                        }
+                    }
+                    v.abs() <= safety
+                };
+                subs.clear();
+                for qc in (0..nc).step_by(2 * SUB) {
+                    for qb in (0..nb).step_by(2 * SUB) {
+                        for qa in (0..na).step_by(2 * SUB) {
+                            let (qea, qeb, qec) = ((qa + 2 * SUB).min(na), (qb + 2 * SUB).min(nb), (qc + 2 * SUB).min(nc));
+                            if !probe(&mut vals, [qa, qb, qc, qea, qeb, qec], quad_safety) {
                                 continue;
                             }
-                            for t in &TETS {
-                                tet(&mut mesh, &mut edge_vert, t, &cv, &ids, &ps);
+                            for sc in (qc..qec).step_by(SUB) {
+                                for sb in (qb..qeb).step_by(SUB) {
+                                    for sa in (qa..qea).step_by(SUB) {
+                                        let (ea, eb, ec) = ((sa + SUB).min(qea), (sb + SUB).min(qeb), (sc + SUB).min(qec));
+                                        if !probe(&mut vals, [sa, sb, sc, ea, eb, ec], sub_safety) {
+                                            continue;
+                                        }
+                                        for c in sc..=ec {
+                                            for bb in sb..=eb {
+                                                for a in sa..=ea {
+                                                    let x = &mut vals[vi(a, bb, c)];
+                                                    if x.is_nan() {
+                                                        let mut f = root.eval(gpos(bi + a, bj + bb, bk + c), lim);
+                                                        if f == 0.0 {
+                                                            f = 1e-12;
+                                                        }
+                                                        *x = f;
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        subs.push((sa, sb, sc, ea, eb, ec));
+                                    }
+                                }
                             }
                         }
                     }
                 }
-                bi += bs;
+                for &(sa, sb, sc, ea, eb, ec) in &subs {
+                    for c in sc..ec {
+                        for bb in sb..eb {
+                            for a in sa..ea {
+                                let mut cv = [0.0f64; 8];
+                                let mut any_in = false;
+                                let mut any_out = false;
+                                for (corner, f) in cv.iter_mut().enumerate() {
+                                    let (dx, dy, dz) = (corner & 1, (corner >> 1) & 1, (corner >> 2) & 1);
+                                    *f = vals[vi(a + dx, bb + dy, c + dz)];
+                                    if *f < 0.0 {
+                                        any_in = true
+                                    } else {
+                                        any_out = true
+                                    }
+                                }
+                                if !(any_in && any_out) {
+                                    continue;
+                                }
+                                let mut ids = [0u64; 8];
+                                let mut ps = [V3::ZERO; 8];
+                                for corner in 0..8 {
+                                    let (dx, dy, dz) = (corner & 1, (corner >> 1) & 1, (corner >> 2) & 1);
+                                    let (gi, gj, gk) = (bi + a + dx, bj + bb + dy, bk + c + dz);
+                                    ids[corner] = gid(gi, gj, gk);
+                                    ps[corner] = gpos(gi, gj, gk);
+                                }
+                                for t in &TETS {
+                                    tet(&mut mesh, &mut edge_vert, t, &cv, &ids, &ps);
+                                }
+                            }
+                        }
+                    }
+                }
+                layers[cur][slot] = Some(vals);
             }
-            bj += bs;
         }
-        bk += bs;
     }
     mesh
 }
 
-fn tet(mesh: &mut Mesh, ev: &mut HashMap<(u64, u64), u32>, t: &[usize; 4], cv: &[f64; 8], ids: &[u64; 8], ps: &[V3; 8]) {
+fn tet(mesh: &mut Mesh, ev: &mut EdgeMap, t: &[usize; 4], cv: &[f64; 8], ids: &[u64; 8], ps: &[V3; 8]) {
     let mut ins = [0usize; 4];
     let mut outs = [0usize; 4];
     let (mut ni, mut no) = (0, 0);
@@ -134,7 +250,9 @@ fn tet(mesh: &mut Mesh, ev: &mut HashMap<(u64, u64), u32>, t: &[usize; 4], cv: &
     }
     let mut vert = |a: usize, b: usize| -> u32 {
         let (ka, kb) = (ids[a], ids[b]);
-        let key = if ka < kb { (ka, kb) } else { (kb, ka) };
+        // every Kuhn edge joins a corner to one whose offset is a 0/1 vector: key it by the lower
+        // grid point and that offset
+        let key = ka.min(kb) * 8 + (a ^ b) as u64;
         if let Some(&i) = ev.get(&key) {
             return i;
         }
@@ -215,22 +333,75 @@ impl Mesh {
         self.col = col;
     }
 
-    /// Move vertices onto the zero set with a few Newton steps.
+    /// Move vertices onto the zero set with a few Newton steps. The gradient is taken once per
+    /// vertex and reused (chord steps): the field is a distance field near the surface, so its
+    /// gradient barely changes over the sub-voxel distances moved here.
     pub fn project(&mut self, f: &Node, h: f64, iters: usize) {
+        let mut grads = vec![V3::ZERO; self.pos.len()];
+        self.chord_steps(f, h, iters, &mut grads);
+    }
+
+    /// Projection for repeated smooth-and-project rounds, where vertices move only slightly.
+    /// The first call steps along the vertex normals and measures the field's slope there with
+    /// a secant (2 evaluations instead of the 5 a gradient plus one Newton step take; vertices
+    /// where that looks unreliable fall back to the gradient). The direction and slope are kept
+    /// in `grads` and reused by later calls.
+    pub fn project_cached(&mut self, f: &Node, h: f64, iters: usize, grads: &mut Vec<V3>) {
+        if grads.len() != self.pos.len() {
+            let lim = 4.0 * h;
+            let tol = 1e-4 * h.max(1e-9);
+            let nrm = self.vertex_normals();
+            grads.clear();
+            grads.resize(self.pos.len(), V3::ZERO);
+            for ((p, gc), d) in self.pos.iter_mut().zip(grads.iter_mut()).zip(nrm) {
+                let v0 = f.eval(*p, lim);
+                if v0.abs() < tol || v0 > lim {
+                    continue;
+                }
+                let delta = v0.clamp(-h, h);
+                let p1 = *p - d * delta;
+                let v1 = f.eval(p1, lim);
+                let slope = (v0 - v1) / delta;
+                if slope.is_finite() && slope > 0.2 && slope < 5.0 {
+                    *gc = d * slope;
+                    *p = p1 - d * (v1 / slope).clamp(-h, h);
+                }
+            }
+            // vertices whose direction is still unknown take the gradient
+            let mut rest: Vec<V3> = grads.iter().map(|g| if g.len2() < 1e-12 { V3::ZERO } else { V3::splat(f64::NAN) }).collect();
+            self.chord_steps(f, h, iters, &mut rest);
+            for (g, r) in grads.iter_mut().zip(rest) {
+                if !r.x.is_nan() {
+                    *g = r;
+                }
+            }
+            return;
+        }
+        self.chord_steps(f, h, iters, grads);
+    }
+
+    /// Newton steps with each vertex's gradient taken once (or given in `grads`); vertices whose
+    /// entry is NaN are left alone.
+    fn chord_steps(&mut self, f: &Node, h: f64, iters: usize, grads: &mut [V3]) {
         let gh = h * 0.25;
         let lim = 4.0 * h;
-        for p in self.pos.iter_mut() {
+        let tol = 1e-4 * h.max(1e-9);
+        for (p, gc) in self.pos.iter_mut().zip(grads.iter_mut()) {
+            if gc.x.is_nan() {
+                continue;
+            }
             for _ in 0..iters {
                 let v = f.eval(*p, lim);
-                if v.abs() < 1e-7 * h.max(1e-9) || v > lim {
+                if v.abs() < tol || v > lim {
                     break;
                 }
-                let g = f.grad(*p, gh, v.abs());
-                let g2 = g.len2();
-                if g2 < 1e-12 {
-                    break;
+                if gc.len2() < 1e-12 {
+                    *gc = f.grad(*p, gh, v.abs());
+                    if gc.len2() < 1e-12 {
+                        break;
+                    }
                 }
-                let mut step = g * (v / g2);
+                let mut step = *gc * (v / gc.len2());
                 let sl = step.len();
                 if sl > h {
                     step = step * (h / sl);
@@ -257,14 +428,63 @@ impl Mesh {
         nb
     }
 
+    /// Vertex neighbours in one flat array: the neighbours of v are `adj[off[v]..off[v + 1]]`
+    /// (sorted, deduplicated).
+    fn neighbours_flat(&self) -> (Vec<u32>, Vec<u32>) {
+        let n = self.pos.len();
+        let mut off = vec![0u32; n + 1];
+        for t in &self.tri {
+            for &v in t {
+                off[v as usize + 1] += 2;
+            }
+        }
+        for i in 0..n {
+            off[i + 1] += off[i];
+        }
+        let mut fill = off.clone();
+        let mut adj = vec![0u32; off[n] as usize];
+        for t in &self.tri {
+            for i in 0..3 {
+                let (a, b) = (t[i] as usize, t[(i + 1) % 3] as usize);
+                adj[fill[a] as usize] = b as u32;
+                fill[a] += 1;
+                adj[fill[b] as usize] = a as u32;
+                fill[b] += 1;
+            }
+        }
+        // sort and dedup each list, then close the gaps
+        let mut w = 0usize;
+        let mut start = 0usize;
+        for v in 0..n {
+            let end = off[v + 1] as usize;
+            let l = &mut adj[start..end];
+            l.sort_unstable();
+            let mut k = 0;
+            for i in 0..l.len() {
+                if i == 0 || l[i] != l[i - 1] {
+                    l[k] = l[i];
+                    k += 1;
+                }
+            }
+            adj.copy_within(start..start + k, w);
+            start = end;
+            off[v] = w as u32;
+            w += k;
+        }
+        off[n] = w as u32;
+        adj.truncate(w);
+        (off, adj)
+    }
+
     /// Taubin smoothing (shrink-free). `weight` (0..1 per vertex) limits where it applies.
     pub fn taubin(&mut self, iters: usize, weight: Option<&[f64]>) {
-        let nb = self.neighbours();
+        let (off, adj) = self.neighbours_flat();
+        let mut old = self.pos.clone();
         for _ in 0..iters {
             for &fac in &[0.5f64, -0.53] {
-                let old = self.pos.clone();
+                old.copy_from_slice(&self.pos);
                 for (i, p) in self.pos.iter_mut().enumerate() {
-                    let l = &nb[i];
+                    let l = &adj[off[i] as usize..off[i + 1] as usize];
                     if l.is_empty() {
                         continue;
                     }
@@ -305,10 +525,11 @@ impl Mesh {
     }
 
     pub fn invariants(&self) -> Invariants {
-        let mut edges: HashMap<(u32, u32), (u32, i32)> = HashMap::new();
         let mut degenerate = 0;
         let mut area = 0.0;
         let mut vol = 0.0;
+        // half-edges as (undirected key, +1/-1 direction), grouped by sorting (no hashing)
+        let mut half: Vec<(u64, i32)> = Vec::with_capacity(self.tri.len() * 3);
         for t in &self.tri {
             let (a, b, c) = (self.pos[t[0] as usize], self.pos[t[1] as usize], self.pos[t[2] as usize]);
             let cr = (b - a).cross(c - a);
@@ -320,21 +541,23 @@ impl Mesh {
             vol += a.dot(b.cross(c)) / 6.0;
             for i in 0..3 {
                 let (u, v) = (t[i], t[(i + 1) % 3]);
-                let (key, dir) = if u < v { ((u, v), 1) } else { ((v, u), -1) };
-                let e = edges.entry(key).or_insert((0, 0));
-                e.0 += 1;
-                e.1 += dir;
+                let (key, dir) = if u < v { (((u as u64) << 32) | v as u64, 1) } else { (((v as u64) << 32) | u as u64, -1) };
+                half.push((key, dir));
             }
         }
+        half.sort_unstable_by_key(|h| h.0);
         let mut nm = 0;
         let mut boundary = 0;
         let mut winding_bad = 0;
-        for (_, (cnt, dir)) in edges.iter() {
-            if *cnt == 1 {
+        let mut nedges = 0usize;
+        for g in half.chunk_by(|x, y| x.0 == y.0) {
+            nedges += 1;
+            let dir: i32 = g.iter().map(|h| h.1).sum();
+            if g.len() == 1 {
                 boundary += 1;
-            } else if *cnt > 2 {
+            } else if g.len() > 2 {
                 nm += 1;
-            } else if *dir != 0 {
+            } else if dir != 0 {
                 winding_bad += 1;
             }
         }
@@ -370,14 +593,14 @@ impl Mesh {
                 }
             }
         }
-        let e = edges.len() as i64;
+        let e = nedges as i64;
         let euler = nverts as i64 - e + self.tri.len() as i64;
         let genus = if comps > 0 { (2 * comps as i64 - euler) / 2 } else { 0 };
         let nan = self.pos.iter().filter(|p| !p.is_finite()).count();
         Invariants {
             verts: nverts,
             faces: self.tri.len(),
-            edges: edges.len(),
+            edges: nedges,
             watertight: boundary == 0 && nm == 0,
             non_manifold_edges: nm,
             boundary_edges: boundary,

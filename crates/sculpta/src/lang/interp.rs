@@ -171,8 +171,9 @@ pub struct Interp {
     pub steps: u64,
     pub max_steps: u64,
     depth: usize,
-    /// shapes used to build other shapes are ingredients, not parts
-    consumed: std::collections::HashSet<usize>,
+    /// shapes used to build other shapes are ingredients, not parts (kept alive so a later
+    /// node can never reuse a consumed node's address)
+    consumed: std::collections::HashMap<usize, crate::field::NodeRef>,
 }
 
 const MAX_DEPTH: usize = 200;
@@ -213,7 +214,7 @@ impl Interp {
             self.stmt(s).map_err(|e| if e.starts_with("line ") { e } else { format!("line {}: {}", s.line, e) })?;
         }
         let consumed = &self.consumed;
-        self.prog.parts.retain(|(_, sh)| !consumed.contains(&node_id(sh)));
+        self.prog.parts.retain(|(_, sh)| !consumed.contains_key(&node_id(sh)));
         Ok(())
     }
 
@@ -360,9 +361,10 @@ impl Interp {
                 let r = b(self, pos, named).map_err(|e| format!("{name}(): {e}"))?;
                 if let Val::Shape(out) = &r {
                     let oid = node_id(out);
-                    for id in inputs {
+                    for node in inputs {
+                        let id = Rc::as_ptr(&node) as *const () as usize;
                         if id != oid {
-                            self.consumed.insert(id);
+                            self.consumed.insert(id, node);
                         }
                     }
                 }
@@ -416,9 +418,9 @@ fn node_id(s: &Shape) -> usize {
     Rc::as_ptr(&s.node) as *const () as usize
 }
 
-fn collect_ids(v: &Val, out: &mut Vec<usize>) {
+fn collect_ids(v: &Val, out: &mut Vec<crate::field::NodeRef>) {
     match v {
-        Val::Shape(s) => out.push(node_id(s)),
+        Val::Shape(s) => out.push(s.node.clone()),
         Val::List(l) => l.iter().for_each(|x| collect_ids(x, out)),
         _ => {}
     }

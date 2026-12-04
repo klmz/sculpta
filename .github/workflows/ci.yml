@@ -34,6 +34,8 @@ jobs:
 
   wasm:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -64,3 +66,16 @@ jobs:
         with:
           name: sculpta-wasm
           path: crates/sculpta-wasm/js/
+      - name: Publish to the wasm-dist branch (main only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          mkdir -p /tmp/dist
+          cp crates/sculpta-wasm/js/sculpta.wasm crates/sculpta-wasm/js/sculpta.mjs /tmp/dist/
+          echo "Built from ${GITHUB_SHA}. Load with: import { loadSculpta } from './sculpta.mjs'" > /tmp/dist/README.md
+          cd /tmp/dist
+          git init -q -b wasm-dist
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "sculpta wasm from ${GITHUB_SHA}"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" wasm-dist

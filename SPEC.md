@@ -26,6 +26,7 @@ Math: `sin cos tan asin acos atan atan2 sqrt abs exp log floor ceil round sign p
 - `ellipsoid(rx, ry, rz, at=, rot=)` · `blob(at, size=(rx,ry,rz), rot=)` (same thing)
 - `capsule(a, b, r0, r1=r0)`: round cone between two points
 - `box(sx, sy, sz, r=0, at=, rot=)`: rounded box · `torus(R, r, at=, rot=)`
+- `loft(path, [(t, w, h, n=2, dz=0), ...], up=(0,0,1), cap=1)`: sections swept along a path (heads, muzzles, beaks, hooves, torsos). Each section sits at path fraction `t` (0 = first point, 1 = last, by length) with half-width `w` (sideways), half-height `h` (toward `up`), exponent `n` (2 = ellipse, 3-4 = soft box, 8+ = box) and `dz`, a shift along `up` (a jaw hanging below the skull line; keep `|dz| < h`). Sections blend smoothly in between. The frame follows the path without twisting, starting from `up`. Ends get a rounded cap `cap * min(w, h)` deep, past the end points.
 - `chain([(x,y,z,r), ...], name="leg_l", parent="spine", k=0)`: round cones through joints with radii. With a `name`, every segment becomes a bone (`leg_1_l`, `leg_2_l`, ...; a single segment keeps the bare name).
 
 ## Combining
@@ -66,6 +67,7 @@ Reviewer pins give a point and a surface normal in this same frame: feed them st
 Strict (default) fails unless every part is a closed, manifold, consistently wound solid. `--coarse 2` doubles the voxel size for a quick check. Stats list each part (vertices, faces, genus, pieces, volume, bbox) and the skeleton.
 
 ## Habits
+- Non-round masses (a wedge-shaped head, a flat-sided muzzle, a deep chest) are one `loft`, not a pile of ellipsoids. Put a thin bone chain inside a loft to rig it.
 - Start from the skeleton: chains for spine, neck, head, legs, tail, with honest radii. Add bone-less ellipsoids for big masses (rump, chest, jowl, thigh). Then strokes for detail.
 - One blend `k` (5-10% of the body width) for the main body; smaller `k` inside small features.
 - Strokes smaller than about 2 voxels vanish: raise the resolution, or use a part-level `mesh(voxel=)`.

@@ -33,5 +33,15 @@ cargo build --release
 
 In the browser: `crates/sculpta-wasm` builds a 360 KB `sculpta.wasm` with a plain C ABI, plus `js/sculpta.mjs` (`loadSculpta`, `eval`, `glb`, `render`, `poses`).
 
+## Use from Claude
+`crates/sculpta-mcp` is a stdio [MCP](https://modelcontextprotocol.io) server with three tools: `sculpta_spec` (the language reference), `sculpta_eval` (stats plus the 4-view render, and optionally the pose render, as images) and `sculpta_export` (writes `.glb`/`.obj`/`.stl` to a path).
+
+```sh
+cargo install --git https://github.com/klmz/sculpta sculpta-mcp
+claude mcp add sculpta -- sculpta-mcp
+```
+
+Other MCP clients: run the `sculpta-mcp` binary with no arguments over stdio. The Claude skill in [`skills/sculpta/SKILL.md`](skills/sculpta/SKILL.md) teaches the modelling loop (scope, write the whole script, eval, look at the render, fix, hand over); copy it to `~/.claude/skills/sculpta/` or add it to your skills.
+
 ## Status
 v0. See [PLAN.md](PLAN.md) for the roadmap and [SPEC.md](SPEC.md) for the language. Licensed MIT OR Apache-2.0.

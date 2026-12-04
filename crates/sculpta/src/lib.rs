@@ -3,6 +3,8 @@
 //! A short script (bones, soft shapes, sculpt strokes) becomes clean, watertight, rigged meshes.
 //! See `SPEC.md` for the language.
 
+#![allow(clippy::redundant_closure_call, clippy::type_complexity, clippy::needless_range_loop, clippy::manual_is_multiple_of, clippy::for_kv_map)]
+
 pub mod decimate;
 pub mod export;
 pub mod field;
@@ -23,39 +25,22 @@ pub const SPEC: &str = include_str!("../../../SPEC.md");
 pub fn eval(src: &str, opts: &BuildOpts) -> Result<Scene, String> {
     let prog = lang::run(src)?;
     if prog.parts.is_empty() {
-        return Err(
-            "the script defines no parts: assign a shape to a name (body = sphere(1))".into(),
-        );
+        return Err("the script defines no parts: assign a shape to a name (body = sphere(1))".into());
     }
     scene::build(prog, opts)
 }
 
 /// Render the scene: one pane per view, plus reference images loaded through `load`.
-pub fn render_views(
-    scene: &Scene,
-    views: &[render::View],
-    size: usize,
-    refs: &[render::Reference],
-) -> Vec<u8> {
+pub fn render_views(scene: &Scene, views: &[render::View], size: usize, refs: &[render::Reference]) -> Vec<u8> {
     let posed = scene.posed(None);
     let rm: Vec<render::RMesh> = scene
         .parts
         .iter()
         .zip(posed.iter())
-        .map(|(p, (pos, nrm))| render::RMesh {
-            pos,
-            nrm,
-            col: &p.mesh.col,
-            tri: &p.mesh.tri,
-        })
+        .map(|(p, (pos, nrm))| render::RMesh { pos, nrm, col: &p.mesh.col, tri: &p.mesh.tri })
         .collect();
     let panes: Vec<Vec<render::RMesh>> = vec![rm];
-    let opts = render::RenderOpts {
-        size,
-        views: views.to_vec(),
-        references: refs,
-        labels: vec![],
-    };
+    let opts = render::RenderOpts { size, views: views.to_vec(), references: refs, labels: vec![] };
     render::render(&panes, &scene.bounds(), &opts)
 }
 
@@ -83,22 +68,12 @@ pub fn render_poses(scene: &Scene, view: render::View, size: usize) -> Vec<u8> {
                 .parts
                 .iter()
                 .zip(set.iter())
-                .map(|(p, (pos, nrm))| render::RMesh {
-                    pos,
-                    nrm,
-                    col: &p.mesh.col,
-                    tri: &p.mesh.tri,
-                })
+                .map(|(p, (pos, nrm))| render::RMesh { pos, nrm, col: &p.mesh.col, tri: &p.mesh.tri })
                 .collect()
         })
         .collect();
     let views = vec![view; panes.len()];
-    let opts = render::RenderOpts {
-        size: size * panes.len().min(4) / 2,
-        views,
-        references: &[],
-        labels,
-    };
+    let opts = render::RenderOpts { size: size * panes.len().min(4) / 2, views, references: &[], labels };
     render::render(&panes, &bounds, &opts)
 }
 

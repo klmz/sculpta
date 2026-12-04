@@ -18,11 +18,7 @@ struct A {
 impl A {
     fn new(pos: Vec<Val>, named: Vec<(String, Val)>) -> A {
         let n = named.len();
-        A {
-            pos,
-            named,
-            used: vec![false; n],
-        }
+        A { pos, named, used: vec![false; n] }
     }
     fn get(&mut self, name: &str, idx: usize) -> Option<Val> {
         if let Some(k) = self.named.iter().position(|(n, _)| n == name) {
@@ -37,10 +33,7 @@ impl A {
         Some(self.named[k].1.clone())
     }
     fn num(&mut self, name: &str, idx: usize) -> Result<f64, String> {
-        self.get(name, idx)
-            .ok_or_else(|| format!("missing '{name}'"))?
-            .num()
-            .map_err(|e| format!("'{name}': {e}"))
+        self.get(name, idx).ok_or_else(|| format!("missing '{name}'"))?.num().map_err(|e| format!("'{name}': {e}"))
     }
     fn num_or(&mut self, name: &str, idx: usize, d: f64) -> Result<f64, String> {
         match self.get(name, idx) {
@@ -49,10 +42,7 @@ impl A {
         }
     }
     fn v3(&mut self, name: &str, idx: usize) -> Result<V3, String> {
-        self.get(name, idx)
-            .ok_or_else(|| format!("missing '{name}'"))?
-            .vec3()
-            .map_err(|e| format!("'{name}': {e}"))
+        self.get(name, idx).ok_or_else(|| format!("missing '{name}'"))?.vec3().map_err(|e| format!("'{name}': {e}"))
     }
     fn v3_or(&mut self, name: &str, idx: usize, d: V3) -> Result<V3, String> {
         match self.get(name, idx) {
@@ -67,10 +57,7 @@ impl A {
         }
     }
     fn shape(&mut self, idx: usize) -> Result<Rc<Shape>, String> {
-        self.pos
-            .get(idx)
-            .ok_or("missing the shape (use it as `shape | op(...)`)")?
-            .shape()
+        self.pos.get(idx).ok_or("missing the shape (use it as `shape | op(...)`)")?.shape()
     }
     fn finish(&self) -> Result<(), String> {
         for (k, (n, _)) in self.named.iter().enumerate() {
@@ -154,6 +141,7 @@ pub fn table() -> Vec<(&'static str, Builtin)> {
         ("rot", f_rot),
         ("scale", f_scale),
         ("mirror", f_mirror),
+        ("fold", f_fold),
         ("offset", f_offset),
         // strokes
         ("inflate", f_inflate),
@@ -213,19 +201,9 @@ m1!(f_sign, |x| if x > 0.0 {
 m1!(f_radians, |x| x.to_radians());
 m1!(f_degrees, |x| x.to_degrees());
 
-b!(f_atan2, |_i, a| {
-    Ok(Val::Num(a.num("y", 0)?.atan2(a.num("x", 1)?)))
-});
-b!(f_pow, |_i, a| {
-    Ok(Val::Num(a.num("x", 0)?.powf(a.num("y", 1)?)))
-});
-b!(f_clamp, |_i, a| {
-    Ok(Val::Num(clamp(
-        a.num("x", 0)?,
-        a.num("lo", 1)?,
-        a.num("hi", 2)?,
-    )))
-});
+b!(f_atan2, |_i, a| { Ok(Val::Num(a.num("y", 0)?.atan2(a.num("x", 1)?))) });
+b!(f_pow, |_i, a| { Ok(Val::Num(a.num("x", 0)?.powf(a.num("y", 1)?))) });
+b!(f_clamp, |_i, a| { Ok(Val::Num(clamp(a.num("x", 0)?, a.num("lo", 1)?, a.num("hi", 2)?,))) });
 b!(f_lerp, |_i, a| {
     let t = a.num("t", 2)?;
     let x = a.get("a", 0).ok_or("missing 'a'")?;
@@ -235,11 +213,7 @@ b!(f_lerp, |_i, a| {
 });
 
 fn fold_nums(pos: &[Val], f: fn(f64, f64) -> f64) -> R {
-    let items: Vec<Val> = if pos.len() == 1 {
-        pos[0].list()?.to_vec()
-    } else {
-        pos.to_vec()
-    };
+    let items: Vec<Val> = if pos.len() == 1 { pos[0].list()?.to_vec() } else { pos.to_vec() };
     if items.is_empty() {
         return Err("needs at least one number".into());
     }
@@ -259,11 +233,7 @@ fn f_sum(_i: &mut Interp, pos: Vec<Val>, _n: Vec<(String, Val)>) -> R {
     let l = pos.first().ok_or("missing list")?.list()?;
     let mut acc = Val::Num(0.0);
     for (k, v) in l.iter().enumerate() {
-        acc = if k == 0 {
-            v.clone()
-        } else {
-            arith("+", &acc, v)?
-        };
+        acc = if k == 0 { v.clone() } else { arith("+", &acc, v)? };
     }
     Ok(acc)
 }
@@ -282,9 +252,7 @@ b!(f_range, |_i, a| {
     if n > 1_000_000 {
         return Err("range too large".into());
     }
-    Ok(Val::List(Rc::new(
-        (0..n).map(|k| Val::Num(start + k as f64 * step)).collect(),
-    )))
+    Ok(Val::List(Rc::new((0..n).map(|k| Val::Num(start + k as f64 * step)).collect())))
 });
 b!(f_len, |_i, a| {
     Ok(Val::Num(match a.get("x", 0).ok_or("missing argument")? {
@@ -293,16 +261,10 @@ b!(f_len, |_i, a| {
         o => return Err(format!("len of a {}", o.type_name())),
     }))
 });
-b!(f_dot, |_i, a| {
-    Ok(Val::Num(a.v3("a", 0)?.dot(a.v3("b", 1)?)))
-});
-b!(f_cross, |_i, a| {
-    Ok(Val::from_v3(a.v3("a", 0)?.cross(a.v3("b", 1)?)))
-});
+b!(f_dot, |_i, a| { Ok(Val::Num(a.v3("a", 0)?.dot(a.v3("b", 1)?))) });
+b!(f_cross, |_i, a| { Ok(Val::from_v3(a.v3("a", 0)?.cross(a.v3("b", 1)?))) });
 b!(f_length, |_i, a| { Ok(Val::Num(a.v3("v", 0)?.len())) });
-b!(f_normalize, |_i, a| {
-    Ok(Val::from_v3(a.v3("v", 0)?.norm()))
-});
+b!(f_normalize, |_i, a| { Ok(Val::from_v3(a.v3("v", 0)?.norm())) });
 b!(f_reverse, |_i, a| {
     let mut l = a.get("list", 0).ok_or("missing list")?.list()?.to_vec();
     l.reverse();
@@ -356,11 +318,7 @@ b!(f_line, |_i, a| {
     let p = a.v3("a", 0)?;
     let q = a.v3("b", 1)?;
     let segs = a.num_or("segs", 2, 8.0)?.max(1.0) as usize;
-    Ok(pts_val(
-        &(0..=segs)
-            .map(|s| p.lerp(q, s as f64 / segs as f64))
-            .collect::<Vec<_>>(),
-    ))
+    Ok(pts_val(&(0..=segs).map(|s| p.lerp(q, s as f64 / segs as f64)).collect::<Vec<_>>()))
 });
 b!(f_arc, |_i, a| {
     // arc in a plane: center, radius, start/end degrees, plane normal axis
@@ -398,13 +356,7 @@ b!(f_smooth_path, |_i, a| {
         for s in 0..per {
             let t = s as f64 / per as f64;
             let (t2, t3) = (t * t, t * t * t);
-            out.push(
-                (p1 * 2.0
-                    + (p2 - p0) * t
-                    + (p0 * 2.0 - p1 * 5.0 + p2 * 4.0 - p3) * t2
-                    + (p1 * 3.0 - p0 - p2 * 3.0 + p3) * t3)
-                    * 0.5,
-            );
+            out.push((p1 * 2.0 + (p2 - p0) * t + (p0 * 2.0 - p1 * 5.0 + p2 * 4.0 - p3) * t2 + (p1 * 3.0 - p0 - p2 * 3.0 + p3) * t3) * 0.5);
         }
     }
     out.push(*p.last().unwrap());
@@ -510,21 +462,10 @@ b!(f_chain, |_i, a| {
             } else {
                 Some(side_name(&name, i - 1, n))
             };
-            bones.push(Bone {
-                name: bname,
-                head: p,
-                tail: q,
-                parent: par,
-                r_head: rp,
-                r_tail: rq,
-            });
+            bones.push(Bone { name: bname, head: p, tail: q, parent: par, r_head: rp, r_tail: rq });
         }
     }
-    let node = if kids.len() == 1 {
-        kids.pop().unwrap()
-    } else {
-        field::blend(k, kids)
-    };
+    let node = if kids.len() == 1 { kids.pop().unwrap() } else { field::blend(k, kids) };
     let mut s = Shape::of(node);
     s.bones = bones;
     Ok(Val::Shape(Rc::new(s)))
@@ -613,31 +554,15 @@ b!(f_add, |_i, a| {
 });
 b!(f_carve, |_i, a| {
     let base = a.shape(0)?;
-    let other = a
-        .get("other", 1)
-        .ok_or("missing the shape to carve away")?
-        .shape()?;
+    let other = a.get("other", 1).ok_or("missing the shape to carve away")?.shape()?;
     let k = a.num_or("k", 2, 0.0)?;
-    Ok(Val::Shape(Rc::new(base.with_node(Node::new(
-        Kind::Carve {
-            k,
-            a: base.node.clone(),
-            b: other.node.clone(),
-        },
-    )))))
+    Ok(Val::Shape(Rc::new(base.with_node(Node::new(Kind::Carve { k, a: base.node.clone(), b: other.node.clone() })))))
 });
 b!(f_keep, |_i, a| {
     let base = a.shape(0)?;
-    let other = a
-        .get("other", 1)
-        .ok_or("missing the shape to intersect with")?
-        .shape()?;
+    let other = a.get("other", 1).ok_or("missing the shape to intersect with")?.shape()?;
     let k = a.num_or("k", 2, 0.0)?;
-    Ok(Val::Shape(Rc::new(base.with_node(Node::new(Kind::Keep {
-        k,
-        a: base.node.clone(),
-        b: other.node.clone(),
-    })))))
+    Ok(Val::Shape(Rc::new(base.with_node(Node::new(Kind::Keep { k, a: base.node.clone(), b: other.node.clone() })))))
 });
 
 // ---------- transforms ----------
@@ -656,11 +581,7 @@ fn transform_shape(s: &Shape, fwd: Affine) -> Shape {
 fn vec_or_xyz(a: &mut A, start: usize) -> Result<V3, String> {
     match a.get("v", start) {
         Some(Val::List(l)) => Val::List(l).vec3(),
-        Some(Val::Num(x)) => Ok(v3(
-            x,
-            a.num_or("y", start + 1, 0.0)?,
-            a.num_or("z", start + 2, 0.0)?,
-        )),
+        Some(Val::Num(x)) => Ok(v3(x, a.num_or("y", start + 1, 0.0)?, a.num_or("z", start + 2, 0.0)?)),
         Some(o) => Err(format!("expected numbers, got a {}", o.type_name())),
         None => Ok(V3::ZERO),
     }
@@ -669,26 +590,14 @@ fn vec_or_xyz(a: &mut A, start: usize) -> Result<V3, String> {
 b!(f_move, |_i, a| {
     let s = a.shape(0)?;
     let d = vec_or_xyz(&mut a, 1)?;
-    Ok(Val::Shape(Rc::new(transform_shape(
-        &s,
-        Affine {
-            m: M3::IDENTITY,
-            t: d,
-        },
-    ))))
+    Ok(Val::Shape(Rc::new(transform_shape(&s, Affine { m: M3::IDENTITY, t: d }))))
 });
 b!(f_rot, |_i, a| {
     let s = a.shape(0)?;
     let r = vec_or_xyz(&mut a, 1)?;
     let about = a.v3_or("about", 99, V3::ZERO)?;
     let m = M3::euler_deg(r);
-    Ok(Val::Shape(Rc::new(transform_shape(
-        &s,
-        Affine {
-            m,
-            t: about - m.mul_v(about),
-        },
-    ))))
+    Ok(Val::Shape(Rc::new(transform_shape(&s, Affine { m, t: about - m.mul_v(about) }))))
 });
 b!(f_scale, |_i, a| {
     let s = a.shape(0)?;
@@ -697,16 +606,8 @@ b!(f_scale, |_i, a| {
     if f <= 0.0 {
         return Err("scale must be > 0 (use an ellipsoid for squashed shapes)".into());
     }
-    let m = M3 {
-        r: [v3(f, 0.0, 0.0), v3(0.0, f, 0.0), v3(0.0, 0.0, f)],
-    };
-    Ok(Val::Shape(Rc::new(transform_shape(
-        &s,
-        Affine {
-            m,
-            t: about - m.mul_v(about),
-        },
-    ))))
+    let m = M3 { r: [v3(f, 0.0, 0.0), v3(0.0, f, 0.0), v3(0.0, 0.0, f)] };
+    Ok(Val::Shape(Rc::new(transform_shape(&s, Affine { m, t: about - m.mul_v(about) }))))
 });
 
 fn axis_of(v: Option<Val>) -> Result<usize, String> {
@@ -721,32 +622,24 @@ fn axis_of(v: Option<Val>) -> Result<usize, String> {
     }
 }
 
-b!(f_mirror, |_i, a| {
+fn mirror_impl(a: &mut A, fold: bool) -> R {
     let s = a.shape(0)?;
     let axis = axis_of(a.get("axis", 1))?;
-    let mut out = s.with_node(Node::new(Kind::Mirror {
-        axis,
-        kid: s.node.clone(),
-    }));
+    let kid = s.node.clone();
+    let node = if fold { Node::new(Kind::Fold { axis, kid }) } else { Node::new(Kind::Mirror { axis, kid }) };
+    let mut out = s.with_node(node);
     out.bones = rig::mirror_bones(&s.bones, axis);
-    let mirrored: Vec<MeshStroke> = s
-        .mesh_strokes
-        .iter()
-        .map(|m| MeshStroke {
-            at: m.at.with(axis, -m.at.get(axis)),
-            ..m.clone()
-        })
-        .collect();
+    let mirrored: Vec<MeshStroke> =
+        s.mesh_strokes.iter().map(|m| MeshStroke { at: m.at.with(axis, -m.at.get(axis)), ..m.clone() }).collect();
     out.mesh_strokes.extend(mirrored);
     Ok(Val::Shape(Rc::new(out)))
-});
+}
+b!(f_mirror, |_i, a| { mirror_impl(&mut a, false) });
+b!(f_fold, |_i, a| { mirror_impl(&mut a, true) });
 b!(f_offset, |_i, a| {
     let s = a.shape(0)?;
     let d = a.num("d", 1)?;
-    Ok(Val::Shape(Rc::new(s.with_node(Node::new(Kind::Offset {
-        d,
-        kid: s.node.clone(),
-    })))))
+    Ok(Val::Shape(Rc::new(s.with_node(Node::new(Kind::Offset { d, kid: s.node.clone() })))))
 });
 
 // ---------- strokes ----------
@@ -765,18 +658,12 @@ fn falloff(a: &mut A, d: Falloff) -> Result<Falloff, String> {
 
 fn stroke(s: &Shape, st: Stroke) -> Val {
     let region = field::stroke_region(&st);
-    Val::Shape(Rc::new(s.with_node(Node::new(Kind::Stroke {
-        s: Box::new(st),
-        region,
-        kid: s.node.clone(),
-    }))))
+    Val::Shape(Rc::new(s.with_node(Node::new(Kind::Stroke { s: Box::new(st), region, kid: s.node.clone() }))))
 }
 
 /// `at` may be one point or a list of points (one stroke per point).
 fn points_arg(a: &mut A, name: &str, idx: usize) -> Result<Vec<V3>, String> {
-    let v = a
-        .get(name, idx)
-        .ok_or_else(|| format!("missing '{name}'"))?;
+    let v = a.get(name, idx).ok_or_else(|| format!("missing '{name}'"))?;
     pts_of(&v)
 }
 
@@ -801,15 +688,7 @@ fn crease_impl(a: &mut A, sign: f64, amt_name: &str) -> R {
     let r = a.num("r", 2)?;
     let depth = a.num(amt_name, 3)? * sign;
     let fall = falloff(a, Falloff::Sharp)?;
-    Ok(stroke(
-        &s,
-        Stroke::Crease {
-            path,
-            r,
-            depth,
-            fall,
-        },
-    ))
+    Ok(stroke(&s, Stroke::Crease { path, r, depth, fall }))
 }
 b!(f_crease, |_i, a| { crease_impl(&mut a, 1.0, "depth") });
 b!(f_ridge, |_i, a| { crease_impl(&mut a, -1.0, "height") });
@@ -857,16 +736,8 @@ b!(f_mat, |_i, a| {
     let color = a.v3_or("color", 2, V3::splat(0.7))?;
     let metallic = a.num_or("metallic", 3, 0.0)?;
     let roughness = a.num_or("roughness", 4, 0.5)?;
-    let mut out = s.with_node(Node::new(Kind::Paint {
-        color,
-        kid: s.node.clone(),
-    }));
-    out.mat = Some(Material {
-        name,
-        color,
-        metallic,
-        roughness,
-    });
+    let mut out = s.with_node(Node::new(Kind::Paint { color, kid: s.node.clone() }));
+    out.mat = Some(Material { name, color, metallic, roughness });
     Ok(Val::Shape(Rc::new(out)))
 });
 b!(f_color, |_i, a| {
@@ -876,10 +747,7 @@ b!(f_color, |_i, a| {
         Val::Num(r) => v3(r, a.num("g", 2)?, a.num("b", 3)?),
         o => return Err(format!("expected a colour, got a {}", o.type_name())),
     };
-    Ok(Val::Shape(Rc::new(s.with_node(Node::new(Kind::Paint {
-        color: c,
-        kid: s.node.clone(),
-    })))))
+    Ok(Val::Shape(Rc::new(s.with_node(Node::new(Kind::Paint { color: c, kid: s.node.clone() })))))
 });
 b!(f_mesh, |_i, a| {
     let s = a.shape(0)?;
@@ -906,19 +774,9 @@ b!(f_bone, |it, a| {
     let name = a.get("name", 0).ok_or("missing name")?.str()?.to_string();
     let head = a.v3("head", 1)?;
     let tail = a.v3("tail", 2)?;
-    let parent = a
-        .get("parent", 3)
-        .map(|v| v.str().map(|s| s.to_string()))
-        .transpose()?;
+    let parent = a.get("parent", 3).map(|v| v.str().map(|s| s.to_string())).transpose()?;
     let r = a.num_or("r", 4, (tail - head).len() * 0.25)?;
-    let b = Bone {
-        name,
-        head,
-        tail,
-        parent,
-        r_head: r,
-        r_tail: r,
-    };
+    let b = Bone { name, head, tail, parent, r_head: r, r_tail: r };
     if !it.prog.bones.iter().any(|x| x.name == b.name) {
         it.prog.bones.push(b);
     }
@@ -926,11 +784,7 @@ b!(f_bone, |it, a| {
 });
 b!(f_attach, |_i, a| {
     let s = a.shape(0)?;
-    let bone = a
-        .get("bone", 1)
-        .ok_or("missing bone name")?
-        .str()?
-        .to_string();
+    let bone = a.get("bone", 1).ok_or("missing bone name")?.str()?.to_string();
     let mut out = (*s).clone();
     out.attach = Some(bone);
     Ok(Val::Shape(Rc::new(out)))
@@ -971,14 +825,7 @@ b!(f_reference, |it, a| {
     let center = a.num_or("center", 3, 0.0)?;
     let ground = a.num_or("ground", 4, 0.0)?;
     let opacity = a.num_or("opacity", 5, 0.45)?;
-    it.prog.references.push(RefDecl {
-        view,
-        file,
-        height,
-        center,
-        ground,
-        opacity,
-    });
+    it.prog.references.push(RefDecl { view, file, height, center, ground, opacity });
     Ok(Val::None)
 });
 fn f_print(_i: &mut Interp, pos: Vec<Val>, _n: Vec<(String, Val)>) -> R {

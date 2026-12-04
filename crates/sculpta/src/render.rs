@@ -97,13 +97,7 @@ impl Frame {
                 rgb[(y * w + x) * 3..(y * w + x) * 3 + 3].copy_from_slice(&c);
             }
         }
-        Frame {
-            w,
-            h,
-            rgb,
-            depth: vec![f32::INFINITY; w * h],
-            mask: vec![false; w * h],
-        }
+        Frame { w, h, rgb, depth: vec![f32::INFINITY; w * h], mask: vec![false; w * h] }
     }
 }
 
@@ -121,12 +115,7 @@ pub struct Camera {
 impl Camera {
     pub fn fit(view: View, b: &Aabb, w: usize, h: usize, margin: f64) -> Camera {
         let (r, u, _) = view.basis();
-        let (mut lo_r, mut hi_r, mut lo_u, mut hi_u) = (
-            f64::INFINITY,
-            f64::NEG_INFINITY,
-            f64::INFINITY,
-            f64::NEG_INFINITY,
-        );
+        let (mut lo_r, mut hi_r, mut lo_u, mut hi_u) = (f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY);
         for i in 0..8 {
             let c = v3(
                 if i & 1 == 0 { b.lo.x } else { b.hi.x },
@@ -140,16 +129,8 @@ impl Camera {
         }
         let sw = (hi_r - lo_r).max(1e-9);
         let sh = (hi_u - lo_u).max(1e-9);
-        let scale =
-            ((w as f64 * (1.0 - 2.0 * margin)) / sw).min((h as f64 * (1.0 - 2.0 * margin)) / sh);
-        Camera {
-            view,
-            scale,
-            cx: (lo_r + hi_r) * 0.5,
-            cy: (lo_u + hi_u) * 0.5,
-            w,
-            h,
-        }
+        let scale = ((w as f64 * (1.0 - 2.0 * margin)) / sw).min((h as f64 * (1.0 - 2.0 * margin)) / sh);
+        Camera { view, scale, cx: (lo_r + hi_r) * 0.5, cy: (lo_u + hi_u) * 0.5, w, h }
     }
     /// world -> (pixel x, pixel y, depth toward camera)
     pub fn project(&self, p: V3) -> (f64, f64, f64) {
@@ -160,10 +141,7 @@ impl Camera {
     }
     /// screen-space world coordinates (right, up) of a pixel
     pub fn unproject(&self, x: f64, y: f64) -> (f64, f64) {
-        (
-            (x - self.w as f64 * 0.5) / self.scale + self.cx,
-            (self.h as f64 * 0.5 - y) / self.scale + self.cy,
-        )
+        ((x - self.w as f64 * 0.5) / self.scale + self.cx, (self.h as f64 * 0.5 - y) / self.scale + self.cy)
     }
 }
 
@@ -257,8 +235,7 @@ pub fn silhouette_iou(meshes: &[RMesh], bounds: &Aabb, r: &Reference, size: usiz
                 false
             } else {
                 let k = (iy as usize * img.w as usize + ix as usize) * 4;
-                let lum =
-                    (img.rgba[k] as u32 + img.rgba[k + 1] as u32 + img.rgba[k + 2] as u32) / 3;
+                let lum = (img.rgba[k] as u32 + img.rgba[k + 1] as u32 + img.rgba[k + 2] as u32) / 3;
                 img.rgba[k + 3] > 128 && lum < 200
             };
             let m = f.mask[y * size + x];
@@ -289,12 +266,7 @@ pub struct RenderOpts<'a> {
 pub fn render(panes: &[Vec<RMesh>], bounds: &Aabb, opts: &RenderOpts) -> Vec<u8> {
     let n = opts.views.len().max(1);
     let (cols, rows) = if n == 4 { (2, 2) } else { (n, 1) };
-    let pane = if n == 4 {
-        opts.size / 2
-    } else {
-        opts.size / n.min(4)
-    }
-    .max(64);
+    let pane = if n == 4 { opts.size / 2 } else { opts.size / n.min(4) }.max(64);
     let ss = 2; // supersampling
     let (w, h) = (pane * cols, pane * rows);
     let mut out = vec![0u8; w * h * 3];
@@ -325,11 +297,7 @@ pub fn render(panes: &[Vec<RMesh>], bounds: &Aabb, opts: &RenderOpts) -> Vec<u8>
                 }
             }
         }
-        let label = opts
-            .labels
-            .get(i)
-            .cloned()
-            .unwrap_or_else(|| view.label().to_string());
+        let label = opts.labels.get(i).cloned().unwrap_or_else(|| view.label().to_string());
         text(&mut out, w, ox + 6, oy + 6, &label);
         // pane borders
         for x in ox..ox + pane {
@@ -406,13 +374,7 @@ fn text(buf: &mut [u8], w: usize, x0: usize, y0: usize, s: &str) {
                 if bits & (0x10 >> col) != 0 {
                     for dy in 0..scale {
                         for dx in 0..scale {
-                            px(
-                                buf,
-                                w,
-                                x0 + ci * 6 * scale + col * scale + dx,
-                                y0 + row * scale + dy,
-                                [70, 76, 90],
-                            );
+                            px(buf, w, x0 + ci * 6 * scale + col * scale + dx, y0 + row * scale + dy, [70, 76, 90]);
                         }
                     }
                 }

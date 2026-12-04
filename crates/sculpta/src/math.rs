@@ -27,11 +27,7 @@ impl V3 {
     }
     #[inline]
     pub fn cross(self, o: V3) -> V3 {
-        v3(
-            self.y * o.z - self.z * o.y,
-            self.z * o.x - self.x * o.z,
-            self.x * o.y - self.y * o.x,
-        )
+        v3(self.y * o.z - self.z * o.y, self.z * o.x - self.x * o.z, self.x * o.y - self.y * o.x)
     }
     #[inline]
     pub fn len(self) -> f64 {
@@ -169,62 +165,36 @@ pub struct M3 {
 }
 
 impl M3 {
-    pub const IDENTITY: M3 = M3 {
-        r: [v3(1.0, 0.0, 0.0), v3(0.0, 1.0, 0.0), v3(0.0, 0.0, 1.0)],
-    };
+    pub const IDENTITY: M3 = M3 { r: [v3(1.0, 0.0, 0.0), v3(0.0, 1.0, 0.0), v3(0.0, 0.0, 1.0)] };
     #[inline]
     pub fn mul_v(&self, v: V3) -> V3 {
         v3(self.r[0].dot(v), self.r[1].dot(v), self.r[2].dot(v))
     }
     pub fn transpose(&self) -> M3 {
         let r = &self.r;
-        M3 {
-            r: [
-                v3(r[0].x, r[1].x, r[2].x),
-                v3(r[0].y, r[1].y, r[2].y),
-                v3(r[0].z, r[1].z, r[2].z),
-            ],
-        }
+        M3 { r: [v3(r[0].x, r[1].x, r[2].x), v3(r[0].y, r[1].y, r[2].y), v3(r[0].z, r[1].z, r[2].z)] }
     }
     pub fn mul(&self, o: &M3) -> M3 {
         let t = o.transpose();
         M3 {
             r: [
-                v3(
-                    self.r[0].dot(t.r[0]),
-                    self.r[0].dot(t.r[1]),
-                    self.r[0].dot(t.r[2]),
-                ),
-                v3(
-                    self.r[1].dot(t.r[0]),
-                    self.r[1].dot(t.r[1]),
-                    self.r[1].dot(t.r[2]),
-                ),
-                v3(
-                    self.r[2].dot(t.r[0]),
-                    self.r[2].dot(t.r[1]),
-                    self.r[2].dot(t.r[2]),
-                ),
+                v3(self.r[0].dot(t.r[0]), self.r[0].dot(t.r[1]), self.r[0].dot(t.r[2])),
+                v3(self.r[1].dot(t.r[0]), self.r[1].dot(t.r[1]), self.r[1].dot(t.r[2])),
+                v3(self.r[2].dot(t.r[0]), self.r[2].dot(t.r[1]), self.r[2].dot(t.r[2])),
             ],
         }
     }
     fn rx(a: f64) -> M3 {
         let (s, c) = a.sin_cos();
-        M3 {
-            r: [v3(1.0, 0.0, 0.0), v3(0.0, c, -s), v3(0.0, s, c)],
-        }
+        M3 { r: [v3(1.0, 0.0, 0.0), v3(0.0, c, -s), v3(0.0, s, c)] }
     }
     fn ry(a: f64) -> M3 {
         let (s, c) = a.sin_cos();
-        M3 {
-            r: [v3(c, 0.0, s), v3(0.0, 1.0, 0.0), v3(-s, 0.0, c)],
-        }
+        M3 { r: [v3(c, 0.0, s), v3(0.0, 1.0, 0.0), v3(-s, 0.0, c)] }
     }
     fn rz(a: f64) -> M3 {
         let (s, c) = a.sin_cos();
-        M3 {
-            r: [v3(c, -s, 0.0), v3(s, c, 0.0), v3(0.0, 0.0, 1.0)],
-        }
+        M3 { r: [v3(c, -s, 0.0), v3(s, c, 0.0), v3(0.0, 0.0, 1.0)] }
     }
     /// Euler rotation in degrees, applied X then Y then Z (same convention as forma's rot()).
     pub fn euler_deg(d: V3) -> M3 {
@@ -241,12 +211,7 @@ impl M3 {
         }
         if c < -1.0 + 1e-12 {
             // 180 degrees about any perpendicular axis
-            let axis = if f.x.abs() < 0.9 {
-                f.cross(v3(1.0, 0.0, 0.0))
-            } else {
-                f.cross(v3(0.0, 1.0, 0.0))
-            }
-            .norm();
+            let axis = if f.x.abs() < 0.9 { f.cross(v3(1.0, 0.0, 0.0)) } else { f.cross(v3(0.0, 1.0, 0.0)) }.norm();
             return M3::axis_angle(axis, std::f64::consts::PI);
         }
         let axis = f.cross(t);
@@ -258,21 +223,9 @@ impl M3 {
         let t = 1.0 - c;
         M3 {
             r: [
-                v3(
-                    t * a.x * a.x + c,
-                    t * a.x * a.y - s * a.z,
-                    t * a.x * a.z + s * a.y,
-                ),
-                v3(
-                    t * a.x * a.y + s * a.z,
-                    t * a.y * a.y + c,
-                    t * a.y * a.z - s * a.x,
-                ),
-                v3(
-                    t * a.x * a.z - s * a.y,
-                    t * a.y * a.z + s * a.x,
-                    t * a.z * a.z + c,
-                ),
+                v3(t * a.x * a.x + c, t * a.x * a.y - s * a.z, t * a.x * a.z + s * a.y),
+                v3(t * a.x * a.y + s * a.z, t * a.y * a.y + c, t * a.y * a.z - s * a.x),
+                v3(t * a.x * a.z - s * a.y, t * a.y * a.z + s * a.x, t * a.z * a.z + c),
             ],
         }
     }
@@ -286,10 +239,7 @@ pub struct Affine {
 }
 
 impl Affine {
-    pub const IDENTITY: Affine = Affine {
-        m: M3::IDENTITY,
-        t: V3::ZERO,
-    };
+    pub const IDENTITY: Affine = Affine { m: M3::IDENTITY, t: V3::ZERO };
     pub fn apply(&self, p: V3) -> V3 {
         self.m.mul_v(p) + self.t
     }
@@ -298,10 +248,7 @@ impl Affine {
     }
     /// self after other: (self ∘ other)(p) = self(other(p))
     pub fn then_after(&self, other: &Affine) -> Affine {
-        Affine {
-            m: self.m.mul(&other.m),
-            t: self.m.mul_v(other.t) + self.t,
-        }
+        Affine { m: self.m.mul(&other.m), t: self.m.mul_v(other.t) + self.t }
     }
 }
 
@@ -312,36 +259,21 @@ pub struct Aabb {
 }
 
 impl Aabb {
-    pub const EMPTY: Aabb = Aabb {
-        lo: V3::splat_const(f64::INFINITY),
-        hi: V3::splat_const(f64::NEG_INFINITY),
-    };
+    pub const EMPTY: Aabb = Aabb { lo: V3::splat_const(f64::INFINITY), hi: V3::splat_const(f64::NEG_INFINITY) };
     pub fn new(lo: V3, hi: V3) -> Aabb {
         Aabb { lo, hi }
     }
     pub fn around(c: V3, r: V3) -> Aabb {
-        Aabb {
-            lo: c - r,
-            hi: c + r,
-        }
+        Aabb { lo: c - r, hi: c + r }
     }
     pub fn union(&self, o: &Aabb) -> Aabb {
-        Aabb {
-            lo: self.lo.min(o.lo),
-            hi: self.hi.max(o.hi),
-        }
+        Aabb { lo: self.lo.min(o.lo), hi: self.hi.max(o.hi) }
     }
     pub fn intersect(&self, o: &Aabb) -> Aabb {
-        Aabb {
-            lo: self.lo.max(o.lo),
-            hi: self.hi.min(o.hi),
-        }
+        Aabb { lo: self.lo.max(o.lo), hi: self.hi.min(o.hi) }
     }
     pub fn grow(&self, d: f64) -> Aabb {
-        Aabb {
-            lo: self.lo - V3::splat(d),
-            hi: self.hi + V3::splat(d),
-        }
+        Aabb { lo: self.lo - V3::splat(d), hi: self.hi + V3::splat(d) }
     }
     pub fn is_empty(&self) -> bool {
         self.lo.x > self.hi.x || self.lo.y > self.hi.y || self.lo.z > self.hi.z
@@ -396,11 +328,7 @@ pub fn smoothstep(e0: f64, e1: f64, x: f64) -> f64 {
 pub fn seg_dist(p: V3, a: V3, b: V3) -> (f64, f64) {
     let ab = b - a;
     let l2 = ab.len2();
-    let t = if l2 > 0.0 {
-        clamp((p - a).dot(ab) / l2, 0.0, 1.0)
-    } else {
-        0.0
-    };
+    let t = if l2 > 0.0 { clamp((p - a).dot(ab) / l2, 0.0, 1.0) } else { 0.0 };
     ((p - (a + ab * t)).len(), t)
 }
 

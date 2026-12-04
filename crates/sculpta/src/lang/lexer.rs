@@ -17,10 +17,7 @@ pub struct Token {
     pub line: usize,
 }
 
-const OPS: [&str; 22] = [
-    "<=", ">=", "==", "!=", "**", "(", ")", "[", "]", ",", "=", "|", "+", "-", "*", "/", "%", "^",
-    "<", ">", ".", ":",
-];
+const OPS: [&str; 22] = ["<=", ">=", "==", "!=", "**", "(", ")", "[", "]", ",", "=", "|", "+", "-", "*", "/", "%", "^", "<", ">", ".", ":"];
 
 pub fn lex(src: &str) -> Result<Vec<Token>, String> {
     let chars: Vec<char> = src.chars().collect();
@@ -38,10 +35,7 @@ pub fn lex(src: &str) -> Result<Vec<Token>, String> {
         }
         if c == '\n' {
             if depth == 0 && !matches!(out.last().map(|t| &t.tok), Some(Tok::Newline) | None) {
-                out.push(Token {
-                    tok: Tok::Newline,
-                    line,
-                });
+                out.push(Token { tok: Tok::Newline, line });
             }
             line += 1;
             i += 1;
@@ -56,12 +50,9 @@ pub fn lex(src: &str) -> Result<Vec<Token>, String> {
             i += 1;
             continue;
         }
-        if c.is_ascii_digit() || (c == '.' && chars.get(i + 1).is_some_and(|d| d.is_ascii_digit()))
-        {
+        if c.is_ascii_digit() || (c == '.' && chars.get(i + 1).is_some_and(|d| d.is_ascii_digit())) {
             let start = i;
-            while i < chars.len()
-                && (chars[i].is_ascii_digit() || chars[i] == '.' || chars[i] == '_')
-            {
+            while i < chars.len() && (chars[i].is_ascii_digit() || chars[i] == '.' || chars[i] == '_') {
                 i += 1;
             }
             if i < chars.len() && (chars[i] == 'e' || chars[i] == 'E') {
@@ -79,13 +70,8 @@ pub fn lex(src: &str) -> Result<Vec<Token>, String> {
                 }
             }
             let s: String = chars[start..i].iter().filter(|c| **c != '_').collect();
-            let v: f64 = s
-                .parse()
-                .map_err(|_| format!("line {line}: bad number '{s}'"))?;
-            out.push(Token {
-                tok: Tok::Num(v),
-                line,
-            });
+            let v: f64 = s.parse().map_err(|_| format!("line {line}: bad number '{s}'"))?;
+            out.push(Token { tok: Tok::Num(v), line });
             continue;
         }
         if c.is_alphabetic() || c == '_' {
@@ -93,10 +79,7 @@ pub fn lex(src: &str) -> Result<Vec<Token>, String> {
             while i < chars.len() && (chars[i].is_alphanumeric() || chars[i] == '_') {
                 i += 1;
             }
-            out.push(Token {
-                tok: Tok::Ident(chars[start..i].iter().collect()),
-                line,
-            });
+            out.push(Token { tok: Tok::Ident(chars[start..i].iter().collect()), line });
             continue;
         }
         if c == '"' || c == '\'' {
@@ -123,10 +106,7 @@ pub fn lex(src: &str) -> Result<Vec<Token>, String> {
                 return Err(format!("line {line}: unterminated string"));
             }
             i += 1;
-            out.push(Token {
-                tok: Tok::Str(s),
-                line,
-            });
+            out.push(Token { tok: Tok::Str(s), line });
             continue;
         }
         let mut matched = None;
@@ -149,21 +129,12 @@ pub fn lex(src: &str) -> Result<Vec<Token>, String> {
             }
             _ => {}
         }
-        out.push(Token {
-            tok: Tok::Op(if op == "**" { "^" } else { op }),
-            line,
-        });
+        out.push(Token { tok: Tok::Op(if op == "**" { "^" } else { op }), line });
         i += op.len();
     }
     if !matches!(out.last().map(|t| &t.tok), Some(Tok::Newline) | None) {
-        out.push(Token {
-            tok: Tok::Newline,
-            line,
-        });
+        out.push(Token { tok: Tok::Newline, line });
     }
-    out.push(Token {
-        tok: Tok::Eof,
-        line,
-    });
+    out.push(Token { tok: Tok::Eof, line });
     Ok(out)
 }

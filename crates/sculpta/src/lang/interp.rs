@@ -40,16 +40,7 @@ pub struct Shape {
 
 impl Shape {
     pub fn of(node: NodeRef) -> Shape {
-        Shape {
-            node,
-            bones: vec![],
-            mat: None,
-            voxel: None,
-            smooth: None,
-            tris: None,
-            mesh_strokes: vec![],
-            attach: None,
-        }
+        Shape { node, bones: vec![], mat: None, voxel: None, smooth: None, tris: None, mesh_strokes: vec![], attach: None }
     }
     pub fn with_node(&self, node: NodeRef) -> Shape {
         let mut s = self.clone();
@@ -130,10 +121,7 @@ impl Val {
             Val::List(l) if l.len() >= 3 => Ok(v3(l[0].num()?, l[1].num()?, l[2].num()?)),
             Val::List(l) if l.len() == 2 => Ok(v3(l[0].num()?, l[1].num()?, 0.0)),
             Val::Num(v) => Ok(V3::splat(*v)),
-            o => Err(format!(
-                "expected a point (x, y, z), got a {}",
-                o.type_name()
-            )),
+            o => Err(format!("expected a point (x, y, z), got a {}", o.type_name())),
         }
     }
     pub fn shape(&self) -> Result<Rc<Shape>, String> {
@@ -218,18 +206,10 @@ impl Interp {
 
     pub fn run(&mut self, stmts: &[Stmt]) -> Result<(), String> {
         for s in stmts {
-            self.stmt(s).map_err(|e| {
-                if e.starts_with("line ") {
-                    e
-                } else {
-                    format!("line {}: {}", s.line, e)
-                }
-            })?;
+            self.stmt(s).map_err(|e| if e.starts_with("line ") { e } else { format!("line {}: {}", s.line, e) })?;
         }
         let consumed = &self.consumed;
-        self.prog
-            .parts
-            .retain(|(_, sh)| !consumed.contains(&node_id(sh)));
+        self.prog.parts.retain(|(_, sh)| !consumed.contains(&node_id(sh)));
         Ok(())
     }
 
@@ -251,11 +231,7 @@ impl Interp {
                 self.globals.insert(name.clone(), v);
             }
             StmtKind::Def(name, params, body) => {
-                let f = UserFn {
-                    name: name.clone(),
-                    params: params.clone(),
-                    body: body.clone(),
-                };
+                let f = UserFn { name: name.clone(), params: params.clone(), body: body.clone() };
                 self.globals.insert(name.clone(), Val::Func(Rc::new(f)));
             }
             StmtKind::Expr(e) => {
@@ -287,21 +263,13 @@ impl Interp {
                 }
                 Ok(Val::List(Rc::new(v)))
             }
-            Expr::Comp {
-                expr,
-                var,
-                iter,
-                cond,
-            } => {
+            Expr::Comp { expr, var, iter, cond } => {
                 let it = self.eval(iter)?.list()?;
                 let mut out = Vec::with_capacity(it.len());
                 self.frames.push(HashMap::new());
                 let res = (|| {
                     for item in it.iter() {
-                        self.frames
-                            .last_mut()
-                            .unwrap()
-                            .insert(var.clone(), item.clone());
+                        self.frames.last_mut().unwrap().insert(var.clone(), item.clone());
                         if let Some(c) = cond {
                             if !self.eval(c)?.truthy() {
                                 continue;
@@ -378,12 +346,7 @@ impl Interp {
         Ok((pos, named))
     }
 
-    pub fn call(
-        &mut self,
-        f: &Val,
-        pos: Vec<Val>,
-        named: Vec<(String, Val)>,
-    ) -> Result<Val, String> {
+    pub fn call(&mut self, f: &Val, pos: Vec<Val>, named: Vec<(String, Val)>) -> Result<Val, String> {
         match f {
             Val::Builtin(name, b) => {
                 let mut inputs = Vec::new();
@@ -473,12 +436,7 @@ pub fn arith(op: &str, a: &Val, b: &Val) -> Result<Val, String> {
             _ => Err(format!("cannot use '{op}' on strings")),
         },
         (List(x), List(y)) => {
-            if op == "+"
-                && (x.is_empty()
-                    || y.is_empty()
-                    || x.len() != y.len()
-                    || !x.iter().all(|v| matches!(v, Num(_))))
-            {
+            if op == "+" && (x.is_empty() || y.is_empty() || x.len() != y.len() || !x.iter().all(|v| matches!(v, Num(_)))) {
                 // concatenation for non-vector lists
                 let mut v = (**x).clone();
                 v.extend(y.iter().cloned());
@@ -493,21 +451,9 @@ pub fn arith(op: &str, a: &Val, b: &Val) -> Result<Val, String> {
             }
             Ok(List(Rc::new(v)))
         }
-        (List(x), Num(_)) => Ok(List(Rc::new(
-            x.iter()
-                .map(|p| arith(op, p, b))
-                .collect::<Result<_, _>>()?,
-        ))),
-        (Num(_), List(y)) => Ok(List(Rc::new(
-            y.iter()
-                .map(|q| arith(op, a, q))
-                .collect::<Result<_, _>>()?,
-        ))),
-        _ => Err(format!(
-            "cannot use '{op}' on a {} and a {}",
-            a.type_name(),
-            b.type_name()
-        )),
+        (List(x), Num(_)) => Ok(List(Rc::new(x.iter().map(|p| arith(op, p, b)).collect::<Result<_, _>>()?))),
+        (Num(_), List(y)) => Ok(List(Rc::new(y.iter().map(|q| arith(op, a, q)).collect::<Result<_, _>>()?))),
+        _ => Err(format!("cannot use '{op}' on a {} and a {}", a.type_name(), b.type_name())),
     }
 }
 

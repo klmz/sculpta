@@ -81,19 +81,9 @@ impl Path {
 #[derive(Clone, Debug)]
 pub enum Stroke {
     /// Push the surface out (amt > 0) or in (amt < 0) around a point.
-    Inflate {
-        at: V3,
-        r: f64,
-        amt: f64,
-        fall: Falloff,
-    },
+    Inflate { at: V3, r: f64, amt: f64, fall: Falloff },
     /// Groove (depth > 0) or ridge (depth < 0) along a path.
-    Crease {
-        path: Path,
-        r: f64,
-        depth: f64,
-        fall: Falloff,
-    },
+    Crease { path: Path, r: f64, depth: f64, fall: Falloff },
     /// Clamp the surface to a plane through `at` with outward normal `n`, blended by `amt`.
     Flatten { at: V3, r: f64, n: V3, amt: f64 },
     /// Pull the surface toward (amt > 0) or push away from a path.
@@ -150,8 +140,14 @@ pub enum Kind {
         scale: f64,
         kid: NodeRef,
     },
-    /// Fold space across the plane axis=0 so the child is reflected onto the other side.
+    /// Union of the child and its reflection across the plane axis=0.
     Mirror {
+        axis: usize,
+        kid: NodeRef,
+    },
+    /// Fold space across the plane axis=0: the +side is copied onto the -side (the -side is
+    /// ignored). Half the cost of Mirror; meant for creatures built on one side.
+    Fold {
         axis: usize,
         kid: NodeRef,
     },
@@ -281,6 +277,12 @@ impl Node {
             }
             Kind::Xform { inv, scale, kid } => kid.eval(inv.apply(p), lim / scale) * scale,
             Kind::Mirror { axis, kid } => {
+                let a = kid.eval(p, lim);
+                let q = p.with(*axis, -p.get(*axis));
+                let b = kid.eval(q, lim.min(a));
+                a.min(b)
+            }
+            Kind::Fold { axis, kid } => {
                 let q = p.with(*axis, p.get(*axis).abs());
                 kid.eval(q, lim)
             }
@@ -322,14 +324,20 @@ impl Node {
             Kind::Carve { a, .. } => a.color_inner(p, base),
             Kind::Keep { a, .. } => a.color_inner(p, base),
             Kind::Xform { inv, kid, .. } => kid.color_inner(inv.apply(p), base),
-            Kind::Mirror { axis, kid } => kid.color_inner(p.with(*axis, p.get(*axis).abs()), base),
+            Kind::Mirror { axis, kid } => {
+                let q = p.with(*axis, -p.get(*axis));
+                if kid.eval(p, 1e9) <= kid.eval(q, 1e9) {
+                    kid.color_inner(p, base)
+                } else {
+                    kid.color_inner(q, base)
+                }
+            }
+            Kind::Fold { axis, kid } => kid.color_inner(p.with(*axis, p.get(*axis).abs()), base),
             Kind::Offset { kid, .. } => kid.color_inner(p, base),
             Kind::Stroke { s, kid, .. } => {
                 let q = match s.as_ref() {
                     Stroke::Pinch { path, r, amt } => pinch_warp(path, *r, *amt, p),
-                    Stroke::Grab { at, r, delta } => {
-                        p - *delta * Falloff::Smooth.w((p - *at).len() / r)
-                    }
+                    Stroke::Grab { at, r, delta } => p - *delta * Falloff::Smooth.w((p - *at).len() / r),
                     _ => p,
                 };
                 kid.color_inner(q, base)
@@ -346,10 +354,7 @@ impl Node {
         let k2 = v3(-1.0, 1.0, -1.0);
         let k3 = v3(1.0, 1.0, 1.0);
         let l = lim + 2.0 * h;
-        (k0 * self.eval(p + k0 * h, l)
-            + k1 * self.eval(p + k1 * h, l)
-            + k2 * self.eval(p + k2 * h, l)
-            + k3 * self.eval(p + k3 * h, l))
+        (k0 * self.eval(p + k0 * h, l) + k1 * self.eval(p + k1 * h, l) + k2 * self.eval(p + k2 * h, l) + k3 * self.eval(p + k3 * h, l))
             / (4.0 * h)
     }
 }
@@ -363,9 +368,7 @@ fn pinch_warp(path: &Path, r: f64, amt: f64, p: V3) -> V3 {
 /// Region outside which a stroke changes nothing.
 pub fn stroke_region(s: &Stroke) -> Aabb {
     match s {
-        Stroke::Inflate { at, r, .. } | Stroke::Flatten { at, r, .. } => {
-            Aabb::around(*at, V3::splat(*r))
-        }
+        Stroke::Inflate { at, r, .. } | Stroke::Flatten { at, r, .. } => Aabb::around(*at, V3::splat(*r)),
         Stroke::Crease { path, r, .. } | Stroke::Pinch { path, r, .. } => path.bounds.grow(*r),
         Stroke::Grab { at, r, delta } => {
             let a = Aabb::around(*at, V3::splat(*r));
@@ -383,12 +386,7 @@ fn eval_stroke(s: &Stroke, region: &Aabb, kid: &Node, p: V3, lim: f64) -> f64 {
             let w = fall.w((p - *at).len() / r);
             kid.eval(p, lim + amt.max(0.0) * w) - amt * w
         }
-        Stroke::Crease {
-            path,
-            r,
-            depth,
-            fall,
-        } => {
+        Stroke::Crease { path, r, depth, fall } => {
             let (d, _) = path.closest(p);
             let w = fall.w(d / r);
             kid.eval(p, lim - depth.min(0.0) * w) + depth * w
@@ -417,14 +415,9 @@ fn bounds_of(kind: &Kind) -> Aabb {
     match kind {
         Kind::Sphere { c, r } => Aabb::around(*c, V3::splat(*r)),
         Kind::Ellipsoid { inv, radii } => local_box(inv, Aabb::around(V3::ZERO, *radii)),
-        Kind::RoundCone { a, b, ra, rb } => {
-            Aabb::around(*a, V3::splat(*ra)).union(&Aabb::around(*b, V3::splat(*rb)))
-        }
+        Kind::RoundCone { a, b, ra, rb } => Aabb::around(*a, V3::splat(*ra)).union(&Aabb::around(*b, V3::splat(*rb))),
         Kind::RBox { inv, half, .. } => local_box(inv, Aabb::around(V3::ZERO, *half)),
-        Kind::Torus { inv, big, small } => local_box(
-            inv,
-            Aabb::around(V3::ZERO, v3(big + small, big + small, *small)),
-        ),
+        Kind::Torus { inv, big, small } => local_box(inv, Aabb::around(V3::ZERO, v3(big + small, big + small, *small))),
         Kind::Blend { k, kids } => {
             let mut b = Aabb::EMPTY;
             for kid in kids {
@@ -438,7 +431,7 @@ fn bounds_of(kind: &Kind) -> Aabb {
             let fwd = invert_rigid_scale(inv);
             kid.bounds.transformed(&fwd)
         }
-        Kind::Mirror { axis, kid } => {
+        Kind::Mirror { axis, kid } | Kind::Fold { axis, kid } => {
             let b = kid.bounds;
             let a = *axis;
             let m = b.lo.get(a).abs().max(b.hi.get(a).abs());
@@ -469,10 +462,7 @@ fn local_box(inv: &Affine, local: Aabb) -> Aabb {
 /// Inverse of an affine whose linear part is rotation * uniform scale (or any invertible M3).
 pub fn invert_rigid_scale(a: &Affine) -> Affine {
     let m = invert_m3(&a.m);
-    Affine {
-        m,
-        t: -m.mul_v(a.t),
-    }
+    Affine { m, t: -m.mul_v(a.t) }
 }
 
 pub fn invert_m3(m: &M3) -> M3 {
@@ -482,10 +472,7 @@ pub fn invert_m3(m: &M3) -> M3 {
     let r2 = a.cross(b);
     let det = a.dot(r0);
     let inv = 1.0 / det;
-    M3 {
-        r: [r0 * inv, r1 * inv, r2 * inv],
-    }
-    .transpose()
+    M3 { r: [r0 * inv, r1 * inv, r2 * inv] }.transpose()
 }
 
 // ---------- constructors used by the language ----------
@@ -495,14 +482,8 @@ pub fn sphere(c: V3, r: f64) -> NodeRef {
 }
 
 pub fn ellipsoid(c: V3, radii: V3, rot: V3) -> NodeRef {
-    let fwd = Affine {
-        m: M3::euler_deg(rot),
-        t: c,
-    };
-    Node::new(Kind::Ellipsoid {
-        inv: invert_rigid_scale(&fwd),
-        radii,
-    })
+    let fwd = Affine { m: M3::euler_deg(rot), t: c };
+    Node::new(Kind::Ellipsoid { inv: invert_rigid_scale(&fwd), radii })
 }
 
 pub fn round_cone(a: V3, b: V3, ra: f64, rb: f64) -> NodeRef {
@@ -510,29 +491,15 @@ pub fn round_cone(a: V3, b: V3, ra: f64, rb: f64) -> NodeRef {
 }
 
 pub fn rbox(c: V3, size: V3, r: f64, rot: V3) -> NodeRef {
-    let fwd = Affine {
-        m: M3::euler_deg(rot),
-        t: c,
-    };
+    let fwd = Affine { m: M3::euler_deg(rot), t: c };
     let half = size * 0.5;
     let r = r.min(half.min_elem());
-    Node::new(Kind::RBox {
-        inv: invert_rigid_scale(&fwd),
-        half,
-        r,
-    })
+    Node::new(Kind::RBox { inv: invert_rigid_scale(&fwd), half, r })
 }
 
 pub fn torus(c: V3, big: f64, small: f64, rot: V3) -> NodeRef {
-    let fwd = Affine {
-        m: M3::euler_deg(rot),
-        t: c,
-    };
-    Node::new(Kind::Torus {
-        inv: invert_rigid_scale(&fwd),
-        big,
-        small,
-    })
+    let fwd = Affine { m: M3::euler_deg(rot), t: c };
+    Node::new(Kind::Torus { inv: invert_rigid_scale(&fwd), big, small })
 }
 
 pub fn blend(k: f64, kids: Vec<NodeRef>) -> NodeRef {
@@ -540,9 +507,7 @@ pub fn blend(k: f64, kids: Vec<NodeRef>) -> NodeRef {
     let mut flat = Vec::with_capacity(kids.len());
     for kid in kids {
         match &kid.kind {
-            Kind::Blend { k: k2, kids: inner } if (*k2 - k).abs() < 1e-12 => {
-                flat.extend(inner.iter().cloned())
-            }
+            Kind::Blend { k: k2, kids: inner } if (*k2 - k).abs() < 1e-12 => flat.extend(inner.iter().cloned()),
             _ => flat.push(kid),
         }
     }
@@ -552,11 +517,7 @@ pub fn blend(k: f64, kids: Vec<NodeRef>) -> NodeRef {
 /// Apply an affine (rotation * uniform scale + translation) to a node.
 pub fn xform(kid: NodeRef, fwd: Affine) -> NodeRef {
     let scale = fwd.m.r[0].len();
-    Node::new(Kind::Xform {
-        inv: invert_rigid_scale(&fwd),
-        scale,
-        kid,
-    })
+    Node::new(Kind::Xform { inv: invert_rigid_scale(&fwd), scale, kid })
 }
 
 #[cfg(test)]

@@ -30,3 +30,10 @@ version = "0.1.0"
 dependencies = [
  "sculpta",
 ]
+
+[[package]]
+name = "sculpta-wasm"
+version = "0.1.0"
+dependencies = [
+ "sculpta",
+]

@@ -60,9 +60,7 @@ fn eval(args: &[String]) -> i32 {
                 views = if v == "quad" {
                     vec![View::Side, View::Front, View::Top, View::Iso]
                 } else {
-                    v.split(',')
-                        .map(|s| View::parse(s.trim()).unwrap_or_else(|| usage()))
-                        .collect()
+                    v.split(',').map(|s| View::parse(s.trim()).unwrap_or_else(|| usage())).collect()
                 };
                 i += 1;
             }
@@ -97,16 +95,9 @@ fn eval(args: &[String]) -> i32 {
             }
         },
     };
-    let base_dir = file
-        .as_deref()
-        .and_then(|f| std::path::Path::new(f).parent().map(|p| p.to_path_buf()))
-        .unwrap_or_default();
+    let base_dir = file.as_deref().and_then(|f| std::path::Path::new(f).parent().map(|p| p.to_path_buf())).unwrap_or_default();
     let t0 = Instant::now();
-    let opts = sculpta::BuildOpts {
-        strict,
-        voxel_scale: coarse,
-        ..Default::default()
-    };
+    let opts = sculpta::BuildOpts { strict, voxel_scale: coarse, ..Default::default() };
     let scene = match sculpta::eval(&src, &opts) {
         Ok(s) => s,
         Err(e) => {
@@ -123,23 +114,13 @@ fn eval(args: &[String]) -> i32 {
     let mut refs = Vec::new();
     for r in &scene.references {
         let path = base_dir.join(&r.file);
-        match std::fs::read(&path)
-            .map_err(|e| e.to_string())
-            .and_then(|b| sculpta::png::decode(&b))
-        {
+        match std::fs::read(&path).map_err(|e| e.to_string()).and_then(|b| sculpta::png::decode(&b)) {
             Ok(img) => {
                 let Some(view) = View::parse(&r.view) else {
                     eprintln!("WARN: reference view '{}' unknown", r.view);
                     continue;
                 };
-                refs.push(Reference {
-                    view,
-                    img,
-                    height: r.height,
-                    center: r.center,
-                    ground: r.ground,
-                    opacity: r.opacity,
-                });
+                refs.push(Reference { view, img, height: r.height, center: r.center, ground: r.ground, opacity: r.opacity });
             }
             Err(e) => eprintln!("WARN: reference {}: {e}", path.display()),
         }
@@ -150,12 +131,7 @@ fn eval(args: &[String]) -> i32 {
             .parts
             .iter()
             .zip(posed.iter())
-            .map(|(p, (pos, nrm))| sculpta::render::RMesh {
-                pos,
-                nrm,
-                col: &p.mesh.col,
-                tri: &p.mesh.tri,
-            })
+            .map(|(p, (pos, nrm))| sculpta::render::RMesh { pos, nrm, col: &p.mesh.col, tri: &p.mesh.tri })
             .collect();
         let iou = sculpta::render::silhouette_iou(&rm, &scene.bounds(), r, 400);
         println!("silhouette {}: {:.1}%", r.view.name(), iou * 100.0);

@@ -38,40 +38,16 @@ impl Buf {
         self.align();
         let off = self.bin.len();
         self.bin.extend_from_slice(bytes);
-        let t = target
-            .map(|t| format!(",\"target\":{t}"))
-            .unwrap_or_default();
-        self.views.push(format!(
-            "{{\"buffer\":0,\"byteOffset\":{off},\"byteLength\":{}{t}}}",
-            bytes.len()
-        ));
+        let t = target.map(|t| format!(",\"target\":{t}")).unwrap_or_default();
+        self.views.push(format!("{{\"buffer\":0,\"byteOffset\":{off},\"byteLength\":{}{t}}}", bytes.len()));
         self.views.len() - 1
     }
-    fn acc(
-        &mut self,
-        view: usize,
-        ctype: u32,
-        count: usize,
-        ty: &str,
-        minmax: Option<([f32; 3], [f32; 3])>,
-        normalized: bool,
-    ) -> usize {
+    fn acc(&mut self, view: usize, ctype: u32, count: usize, ty: &str, minmax: Option<([f32; 3], [f32; 3])>, normalized: bool) -> usize {
         let mm = minmax
-            .map(|(lo, hi)| {
-                format!(
-                    ",\"min\":[{},{},{}],\"max\":[{},{},{}]",
-                    lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]
-                )
-            })
+            .map(|(lo, hi)| format!(",\"min\":[{},{},{}],\"max\":[{},{},{}]", lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]))
             .unwrap_or_default();
-        let nz = if normalized {
-            ",\"normalized\":true"
-        } else {
-            ""
-        };
-        self.accessors.push(format!(
-            "{{\"bufferView\":{view},\"componentType\":{ctype},\"count\":{count},\"type\":\"{ty}\"{mm}{nz}}}"
-        ));
+        let nz = if normalized { ",\"normalized\":true" } else { "" };
+        self.accessors.push(format!("{{\"bufferView\":{view},\"componentType\":{ctype},\"count\":{count},\"type\":\"{ty}\"{mm}{nz}}}"));
         self.accessors.len() - 1
     }
 }
@@ -82,11 +58,7 @@ fn f32s(v: &[f32]) -> Vec<u8> {
 
 pub fn glb(scene: &Scene) -> Vec<u8> {
     let s = unit_to_m(&scene.unit);
-    let mut b = Buf {
-        bin: Vec::new(),
-        views: Vec::new(),
-        accessors: Vec::new(),
-    };
+    let mut b = Buf { bin: Vec::new(), views: Vec::new(), accessors: Vec::new() };
     let mut meshes = Vec::new();
     let mut materials = Vec::new();
     let mut nodes: Vec<String> = Vec::new();
@@ -95,12 +67,7 @@ pub fn glb(scene: &Scene) -> Vec<u8> {
     // joints first so their node indices are 0..nbones
     let nb = scene.bones.len();
     for (i, bone) in scene.bones.iter().enumerate() {
-        let parent_head = bone
-            .parent
-            .as_ref()
-            .and_then(|p| scene.bones.iter().find(|x| &x.name == p))
-            .map(|p| p.head)
-            .unwrap_or(V3::ZERO);
+        let parent_head = bone.parent.as_ref().and_then(|p| scene.bones.iter().find(|x| &x.name == p)).map(|p| p.head).unwrap_or(V3::ZERO);
         let t = to_gltf(bone.head - parent_head, s);
         let children: Vec<String> = scene
             .bones
@@ -109,19 +76,9 @@ pub fn glb(scene: &Scene) -> Vec<u8> {
             .filter(|(_, c)| c.parent.as_deref() == Some(bone.name.as_str()))
             .map(|(j, _)| j.to_string())
             .collect();
-        let ch = if children.is_empty() {
-            String::new()
-        } else {
-            format!(",\"children\":[{}]", children.join(","))
-        };
+        let ch = if children.is_empty() { String::new() } else { format!(",\"children\":[{}]", children.join(",")) };
         let _ = i;
-        nodes.push(format!(
-            "{{\"name\":{},\"translation\":[{},{},{}]{ch}}}",
-            json_str(&bone.name),
-            t[0],
-            t[1],
-            t[2]
-        ));
+        nodes.push(format!("{{\"name\":{},\"translation\":[{},{},{}]{ch}}}", json_str(&bone.name), t[0], t[1], t[2]));
     }
     let mut skin_json = String::new();
     if skinned {
@@ -129,19 +86,13 @@ pub fn glb(scene: &Scene) -> Vec<u8> {
         for bone in &scene.bones {
             let h = to_gltf(bone.head, s);
             // column-major translation by -head
-            ibm.extend_from_slice(&[
-                1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, -h[0], -h[1], -h[2],
-                1.0,
-            ]);
+            ibm.extend_from_slice(&[1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, -h[0], -h[1], -h[2], 1.0]);
         }
         let v = b.add(&f32s(&ibm), None);
         let a = b.acc(v, 5126, nb, "MAT4", None, false);
-        let roots: Vec<usize> = (0..nb)
-            .filter(|&i| scene.bones[i].parent.is_none())
-            .collect();
+        let roots: Vec<usize> = (0..nb).filter(|&i| scene.bones[i].parent.is_none()).collect();
         let joints: Vec<String> = (0..nb).map(|i| i.to_string()).collect();
-        skin_json =
-            format!(
+        skin_json = format!(
             "\"skins\":[{{\"name\":\"armature\",\"inverseBindMatrices\":{a},\"joints\":[{}]{}}}],",
             joints.join(","),
             if roots.len() == 1 { format!(",\"skeleton\":{}", roots[0]) } else { String::new() }
@@ -165,27 +116,15 @@ pub fn glb(scene: &Scene) -> Vec<u8> {
         let nf: Vec<f32> = part.nrm.iter().flat_map(|n| to_gltf(*n, 1.0)).collect();
         let vn = b.add(&f32s(&nf), Some(34962));
         let an = b.acc(vn, 5126, pos.len(), "VEC3", None, false);
-        let cf: Vec<f32> = m
-            .col
-            .iter()
-            .flat_map(|c| [c.x as f32, c.y as f32, c.z as f32])
-            .collect();
+        let cf: Vec<f32> = m.col.iter().flat_map(|c| [c.x as f32, c.y as f32, c.z as f32]).collect();
         let vc = b.add(&f32s(&cf), Some(34962));
         let ac = b.acc(vc, 5126, pos.len(), "VEC3", None, false);
-        let idx: Vec<u8> = m
-            .tri
-            .iter()
-            .flatten()
-            .flat_map(|i| i.to_le_bytes())
-            .collect();
+        let idx: Vec<u8> = m.tri.iter().flatten().flat_map(|i| i.to_le_bytes()).collect();
         let vi = b.add(&idx, Some(34963));
         let ai = b.acc(vi, 5125, m.tri.len() * 3, "SCALAR", None, false);
         let mut attrs = format!("\"POSITION\":{ap},\"NORMAL\":{an},\"COLOR_0\":{ac}");
         if let (true, Some(w)) = (skinned, &part.weights) {
-            let j: Vec<u8> = w
-                .iter()
-                .flat_map(|ws| ws.iter().flat_map(|(b, _)| b.to_le_bytes()))
-                .collect();
+            let j: Vec<u8> = w.iter().flat_map(|ws| ws.iter().flat_map(|(b, x)| if *x > 0.0 { *b } else { 0u16 }.to_le_bytes())).collect();
             let vj = b.add(&j, Some(34962));
             let aj = b.acc(vj, 5123, pos.len(), "VEC4", None, false);
             let wf: Vec<f32> = w.iter().flat_map(|ws| ws.iter().map(|(_, x)| *x)).collect();
@@ -204,26 +143,17 @@ pub fn glb(scene: &Scene) -> Vec<u8> {
             "{{\"name\":{},\"primitives\":[{{\"attributes\":{{{attrs}}},\"indices\":{ai},\"material\":{pi}}}]}}",
             json_str(&part.name)
         ));
-        let skin = if skinned && part.weights.is_some() {
-            ",\"skin\":0"
-        } else {
-            ""
-        };
-        nodes.push(format!(
-            "{{\"name\":{},\"mesh\":{pi}{skin}}}",
-            json_str(&part.name)
-        ));
+        let skin = if skinned && part.weights.is_some() { ",\"skin\":0" } else { "" };
+        nodes.push(format!("{{\"name\":{},\"mesh\":{pi}{skin}}}", json_str(&part.name)));
     }
-    let root_children: Vec<String> = (0..nb)
-        .filter(|&i| scene.bones[i].parent.is_none())
-        .map(|i| i.to_string())
-        .chain((0..scene.parts.len()).map(|i| (nb + i).to_string()))
-        .collect();
-    nodes.push(format!(
-        "{{\"name\":\"sculpta\",\"children\":[{}]}}",
-        root_children.join(",")
-    ));
-    let root = nodes.len() - 1;
+    // skinned meshes must be scene roots; the joints hang under one "armature" node
+    let joint_roots: Vec<String> = (0..nb).filter(|&i| scene.bones[i].parent.is_none()).map(|i| i.to_string()).collect();
+    let mut scene_nodes: Vec<String> = (0..scene.parts.len()).map(|i| (nb + i).to_string()).collect();
+    if nb > 0 {
+        nodes.push(format!("{{\"name\":\"armature\",\"children\":[{}]}}", joint_roots.join(",")));
+        scene_nodes.insert(0, (nodes.len() - 1).to_string());
+    }
+    let root = scene_nodes.join(",");
     b.align();
     let json = format!(
         "{{\"asset\":{{\"version\":\"2.0\",\"generator\":\"sculpta {}\"}},\"scene\":0,\"scenes\":[{{\"nodes\":[{root}]}}],\"nodes\":[{}],\"meshes\":[{}],\"materials\":[{}],{skin_json}\"accessors\":[{}],\"bufferViews\":[{}],\"buffers\":[{{\"byteLength\":{}}}]}}",
@@ -259,20 +189,13 @@ pub fn obj(scene: &Scene) -> String {
     for p in &scene.parts {
         o += &format!("o {}\n", p.name);
         for (v, c) in p.mesh.pos.iter().zip(p.mesh.col.iter()) {
-            o += &format!(
-                "v {:.6} {:.6} {:.6} {:.4} {:.4} {:.4}\n",
-                v.x, v.y, v.z, c.x, c.y, c.z
-            );
+            o += &format!("v {:.6} {:.6} {:.6} {:.4} {:.4} {:.4}\n", v.x, v.y, v.z, c.x, c.y, c.z);
         }
         for n in &p.nrm {
             o += &format!("vn {:.5} {:.5} {:.5}\n", n.x, n.y, n.z);
         }
         for t in &p.mesh.tri {
-            let (a, b, c) = (
-                t[0] as usize + base,
-                t[1] as usize + base,
-                t[2] as usize + base,
-            );
+            let (a, b, c) = (t[0] as usize + base, t[1] as usize + base, t[2] as usize + base);
             o += &format!("f {a}//{a} {b}//{b} {c}//{c}\n");
         }
         base += p.mesh.pos.len();
@@ -287,11 +210,7 @@ pub fn stl(scene: &Scene) -> Vec<u8> {
     o.extend_from_slice(&(n as u32).to_le_bytes());
     for p in &scene.parts {
         for t in &p.mesh.tri {
-            let (a, b, c) = (
-                p.mesh.pos[t[0] as usize],
-                p.mesh.pos[t[1] as usize],
-                p.mesh.pos[t[2] as usize],
-            );
+            let (a, b, c) = (p.mesh.pos[t[0] as usize], p.mesh.pos[t[1] as usize], p.mesh.pos[t[2] as usize]);
             let nrm = (b - a).cross(c - a).norm();
             for v in [nrm, a, b, c] {
                 for k in 0..3 {

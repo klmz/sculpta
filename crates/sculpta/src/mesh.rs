@@ -14,14 +14,7 @@ pub struct Mesh {
 
 /// Kuhn triangulation of the unit cube: 6 tets around the main diagonal 0-7.
 /// Corner index bits: 1 = +x, 2 = +y, 4 = +z. Neighbouring cells split shared faces the same way.
-const TETS: [[usize; 4]; 6] = [
-    [0, 1, 3, 7],
-    [0, 1, 5, 7],
-    [0, 2, 3, 7],
-    [0, 2, 6, 7],
-    [0, 4, 5, 7],
-    [0, 4, 6, 7],
-];
+const TETS: [[usize; 4]; 6] = [[0, 1, 3, 7], [0, 1, 5, 7], [0, 2, 3, 7], [0, 2, 6, 7], [0, 4, 5, 7], [0, 4, 6, 7]];
 const BLOCK: usize = 8;
 
 pub struct MeshOpts {
@@ -32,11 +25,7 @@ pub struct MeshOpts {
 
 impl Default for MeshOpts {
     fn default() -> Self {
-        MeshOpts {
-            voxel: 0.01,
-            project_iters: 3,
-            smooth_iters: 4,
-        }
+        MeshOpts { voxel: 0.01, project_iters: 3, smooth_iters: 4 }
     }
 }
 
@@ -97,8 +86,7 @@ pub fn polygonize(root: &Node, voxel: f64) -> Mesh {
                             let mut any_in = false;
                             let mut any_out = false;
                             for corner in 0..8 {
-                                let (dx, dy, dz) =
-                                    (corner & 1, (corner >> 1) & 1, (corner >> 2) & 1);
+                                let (dx, dy, dz) = (corner & 1, (corner >> 1) & 1, (corner >> 2) & 1);
                                 let f = vals[vi(a + dx, bb + dy, c + dz)];
                                 cv[corner] = f;
                                 if f < 0.0 {
@@ -128,14 +116,7 @@ pub fn polygonize(root: &Node, voxel: f64) -> Mesh {
     mesh
 }
 
-fn tet(
-    mesh: &mut Mesh,
-    ev: &mut HashMap<(u64, u64), u32>,
-    t: &[usize; 4],
-    cv: &[f64; 8],
-    ids: &[u64; 8],
-    ps: &[V3; 8],
-) {
+fn tet(mesh: &mut Mesh, ev: &mut HashMap<(u64, u64), u32>, t: &[usize; 4], cv: &[f64; 8], ids: &[u64; 8], ps: &[V3; 8]) {
     let mut ins = [0usize; 4];
     let mut outs = [0usize; 4];
     let (mut ni, mut no) = (0, 0);
@@ -181,11 +162,8 @@ fn tet(
     };
     match ni {
         1 | 3 => {
-            let (lone, others): (usize, [usize; 3]) = if ni == 1 {
-                (ins[0], [outs[0], outs[1], outs[2]])
-            } else {
-                (outs[0], [ins[0], ins[1], ins[2]])
-            };
+            let (lone, others): (usize, [usize; 3]) =
+                if ni == 1 { (ins[0], [outs[0], outs[1], outs[2]]) } else { (outs[0], [ins[0], ins[1], ins[2]]) };
             let (pa, pb, pc, pl) = (ps[others[0]], ps[others[1]], ps[others[2]], ps[lone]);
             let side = (pb - pa).cross(pc - pa).dot(pl - pa);
             // inside lone corner: normal must point away from it (side < 0 keeps order)
@@ -197,9 +175,7 @@ fn tet(
         }
         _ => {
             let (i0, i1, o0, o1) = (ins[0], ins[1], outs[0], outs[1]);
-            let sign = (ps[o1] - ps[o0])
-                .cross(ps[i1] - ps[i0])
-                .dot(ps[o0] - ps[i0]);
+            let sign = (ps[o1] - ps[o0]).cross(ps[i1] - ps[i0]).dot(ps[o0] - ps[i0]);
             let keep = sign > 0.0;
             let e00 = vert(i0, o0);
             let e01 = vert(i0, o1);
@@ -218,8 +194,7 @@ impl Mesh {
 
     /// Drop unused vertices and degenerate (repeated-index) triangles, keeping order.
     pub fn compact(&mut self) {
-        self.tri
-            .retain(|t| t[0] != t[1] && t[1] != t[2] && t[0] != t[2]);
+        self.tri.retain(|t| t[0] != t[1] && t[1] != t[2] && t[0] != t[2]);
         let mut map = vec![u32::MAX; self.pos.len()];
         let mut pos = Vec::new();
         let mut col = Vec::new();
@@ -304,11 +279,7 @@ impl Mesh {
     pub fn vertex_normals(&self) -> Vec<V3> {
         let mut n = vec![V3::ZERO; self.pos.len()];
         for t in &self.tri {
-            let (a, b, c) = (
-                self.pos[t[0] as usize],
-                self.pos[t[1] as usize],
-                self.pos[t[2] as usize],
-            );
+            let (a, b, c) = (self.pos[t[0] as usize], self.pos[t[1] as usize], self.pos[t[2] as usize]);
             let fnrm = (b - a).cross(c - a); // area weighted
             for &v in t {
                 n[v as usize] += fnrm;
@@ -330,8 +301,7 @@ impl Mesh {
         let off = self.pos.len() as u32;
         self.pos.extend_from_slice(&o.pos);
         self.col.extend_from_slice(&o.col);
-        self.tri
-            .extend(o.tri.iter().map(|t| [t[0] + off, t[1] + off, t[2] + off]));
+        self.tri.extend(o.tri.iter().map(|t| [t[0] + off, t[1] + off, t[2] + off]));
     }
 
     pub fn invariants(&self) -> Invariants {
@@ -340,11 +310,7 @@ impl Mesh {
         let mut area = 0.0;
         let mut vol = 0.0;
         for t in &self.tri {
-            let (a, b, c) = (
-                self.pos[t[0] as usize],
-                self.pos[t[1] as usize],
-                self.pos[t[2] as usize],
-            );
+            let (a, b, c) = (self.pos[t[0] as usize], self.pos[t[1] as usize], self.pos[t[2] as usize]);
             let cr = (b - a).cross(c - a);
             let ar = cr.len() * 0.5;
             if ar < 1e-14 {
@@ -406,11 +372,7 @@ impl Mesh {
         }
         let e = edges.len() as i64;
         let euler = nverts as i64 - e + self.tri.len() as i64;
-        let genus = if comps > 0 {
-            (2 * comps as i64 - euler) / 2
-        } else {
-            0
-        };
+        let genus = if comps > 0 { (2 * comps as i64 - euler) / 2 } else { 0 };
         let nan = self.pos.iter().filter(|p| !p.is_finite()).count();
         Invariants {
             verts: nverts,
@@ -453,11 +415,7 @@ pub struct Invariants {
 
 impl Invariants {
     pub fn valid_solid(&self) -> bool {
-        self.watertight
-            && self.inconsistent_winding == 0
-            && self.nan_verts == 0
-            && self.faces > 0
-            && self.volume > 0.0
+        self.watertight && self.inconsistent_winding == 0 && self.nan_verts == 0 && self.faces > 0 && self.volume > 0.0
     }
 }
 
@@ -477,11 +435,7 @@ mod tests {
         assert_eq!(inv.genus, 0);
         assert_eq!(inv.inconsistent_winding, 0);
         let exact = 4.0 / 3.0 * std::f64::consts::PI;
-        assert!(
-            (inv.volume - exact).abs() / exact < 0.01,
-            "vol {}",
-            inv.volume
-        );
+        assert!((inv.volume - exact).abs() / exact < 0.01, "vol {}", inv.volume);
     }
 
     #[test]

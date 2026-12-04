@@ -10,18 +10,7 @@ type Q = [f64; 10];
 
 fn plane_q(n: V3, d: f64, w: f64) -> Q {
     let (a, b, c) = (n.x, n.y, n.z);
-    [
-        a * a * w,
-        a * b * w,
-        a * c * w,
-        a * d * w,
-        b * b * w,
-        b * c * w,
-        b * d * w,
-        c * c * w,
-        c * d * w,
-        d * d * w,
-    ]
+    [a * a * w, a * b * w, a * c * w, a * d * w, b * b * w, b * c * w, b * d * w, c * c * w, c * d * w, d * d * w]
 }
 
 fn q_add(a: &mut Q, b: &Q) {
@@ -61,10 +50,7 @@ impl PartialOrd for Cand {
 impl Ord for Cand {
     fn cmp(&self, o: &Self) -> Ordering {
         // min-heap on cost, ties broken by ids for determinism
-        o.cost
-            .partial_cmp(&self.cost)
-            .unwrap_or(Ordering::Equal)
-            .then_with(|| (o.u, o.v).cmp(&(self.u, self.v)))
+        o.cost.partial_cmp(&self.cost).unwrap_or(Ordering::Equal).then_with(|| (o.u, o.v).cmp(&(self.u, self.v)))
     }
 }
 
@@ -103,13 +89,7 @@ pub fn decimate(m: &mut Mesh, target_tris: usize) {
         }
         best
     };
-    fn neighbours_into(
-        vf: &[Vec<u32>],
-        faces: &[[u32; 3]],
-        alive: &[bool],
-        u: usize,
-        out: &mut Vec<u32>,
-    ) {
+    fn neighbours_into(vf: &[Vec<u32>], faces: &[[u32; 3]], alive: &[bool], u: usize, out: &mut Vec<u32>) {
         out.clear();
         for &f in &vf[u] {
             if !alive[f as usize] {
@@ -134,13 +114,7 @@ pub fn decimate(m: &mut Mesh, target_tris: usize) {
             let (a, b) = (f[i], f[(i + 1) % 3]);
             if a < b {
                 let (c, _) = best_pos(&q, &pos, a as usize, b as usize);
-                heap.push(Cand {
-                    cost: c,
-                    u: a,
-                    v: b,
-                    vu: 0,
-                    vv: 0,
-                });
+                heap.push(Cand { cost: c, u: a, v: b, vu: 0, vv: 0 });
             }
         }
     }
@@ -181,13 +155,7 @@ pub fn decimate(m: &mut Mesh, target_tris: usize) {
                 old.clear();
                 new.clear();
                 old.extend(tri.iter().map(|&w| pos[w as usize]));
-                new.extend(tri.iter().map(|&w| {
-                    if w as usize == u || w as usize == v {
-                        p
-                    } else {
-                        pos[w as usize]
-                    }
-                }));
+                new.extend(tri.iter().map(|&w| if w as usize == u || w as usize == v { p } else { pos[w as usize] }));
                 let no = (old[1] - old[0]).cross(old[2] - old[0]);
                 let nn = (new[1] - new[0]).cross(new[2] - new[0]);
                 let nl = nn.len();
@@ -196,10 +164,7 @@ pub fn decimate(m: &mut Mesh, target_tris: usize) {
                     break;
                 }
                 // reject needle triangles
-                let e2 = (new[1] - new[0])
-                    .len2()
-                    .max((new[2] - new[1]).len2())
-                    .max((new[0] - new[2]).len2());
+                let e2 = (new[1] - new[0]).len2().max((new[2] - new[1]).len2()).max((new[0] - new[2]).len2());
                 if nl / e2 < 0.02 {
                     ok = false;
                     break;
@@ -244,25 +209,14 @@ pub fn decimate(m: &mut Mesh, target_tris: usize) {
             vf[w].retain(|&f| alive[f as usize]);
             let (a, b) = if u < w { (u, w) } else { (w, u) };
             let (cost, _) = best_pos(&q, &pos, a, b);
-            heap.push(Cand {
-                cost,
-                u: a as u32,
-                v: b as u32,
-                vu: version[a],
-                vv: version[b],
-            });
+            heap.push(Cand { cost, u: a as u32, v: b as u32, vu: version[a], vv: version[b] });
         }
     }
     if std::env::var("SCULPTA_PROFILE").is_ok() {
         eprintln!("  decimate: pops={pops} stale={stale} link={link} geo={geo} left={count} target={target_tris}");
     }
     m.pos = pos;
-    m.tri = faces
-        .into_iter()
-        .zip(alive)
-        .filter(|(_, a)| *a)
-        .map(|(f, _)| f)
-        .collect();
+    m.tri = faces.into_iter().zip(alive).filter(|(_, a)| *a).map(|(f, _)| f).collect();
     m.col.clear();
     m.compact();
 }
@@ -283,11 +237,6 @@ mod tests {
         let inv = m.invariants();
         assert!(inv.watertight, "{inv:?}");
         assert_eq!(inv.genus, 0);
-        assert!(
-            m.tri.len() <= before / 4 + 10,
-            "{} vs {}",
-            m.tri.len(),
-            before / 4
-        );
+        assert!(m.tri.len() <= before / 4 + 10, "{} vs {}", m.tri.len(), before / 4);
     }
 }

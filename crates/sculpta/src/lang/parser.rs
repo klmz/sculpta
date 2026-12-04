@@ -89,22 +89,13 @@ impl Parser {
             self.next();
             Ok(())
         } else {
-            Err(format!(
-                "line {}: expected '{}' but found {}",
-                self.line(),
-                op,
-                desc(self.peek())
-            ))
+            Err(format!("line {}: expected '{}' but found {}", self.line(), op, desc(self.peek())))
         }
     }
     fn ident(&mut self) -> R<String> {
         match self.next() {
             Tok::Ident(s) => Ok(s),
-            t => Err(format!(
-                "line {}: expected a name but found {}",
-                self.line(),
-                desc(&t)
-            )),
+            t => Err(format!("line {}: expected a name but found {}", self.line(), desc(&t))),
         }
     }
 
@@ -157,13 +148,7 @@ impl Parser {
                 self.next();
             }
             Tok::Eof => {}
-            t => {
-                return Err(format!(
-                    "line {}: unexpected {} after statement",
-                    self.line(),
-                    desc(t)
-                ))
-            }
+            t => return Err(format!("line {}: unexpected {} after statement", self.line(), desc(t))),
         }
         Ok(Stmt { kind, line })
     }
@@ -173,16 +158,8 @@ impl Parser {
         while self.is_op("|") {
             self.next();
             let f = self.postfix_head()?;
-            let args = if self.is_op("(") {
-                self.args()?
-            } else {
-                Vec::new()
-            };
-            lhs = Expr::Pipe {
-                lhs: Box::new(lhs),
-                f: Box::new(f),
-                args,
-            };
+            let args = if self.is_op("(") { self.args()? } else { Vec::new() };
+            lhs = Expr::Pipe { lhs: Box::new(lhs), f: Box::new(f), args };
         }
         Ok(lhs)
     }
@@ -301,10 +278,7 @@ impl Parser {
         loop {
             if self.is_op("(") {
                 let args = self.args()?;
-                e = Expr::Call {
-                    f: Box::new(e),
-                    args,
-                };
+                e = Expr::Call { f: Box::new(e), args };
             } else if self.is_op("[") {
                 self.next();
                 let idx = self.expr()?;
@@ -323,15 +297,9 @@ impl Parser {
             if matches!(self.peek(), Tok::Ident(_)) && matches!(self.peek_at(1), Tok::Op("=")) {
                 let name = self.ident()?;
                 self.next();
-                out.push(Arg {
-                    name: Some(name),
-                    val: self.expr()?,
-                });
+                out.push(Arg { name: Some(name), val: self.expr()? });
             } else {
-                out.push(Arg {
-                    name: None,
-                    val: self.expr()?,
-                });
+                out.push(Arg { name: None, val: self.expr()? });
             }
             if !self.is_op(")") {
                 self.expect_op(",")?;
@@ -392,12 +360,7 @@ impl Parser {
                         None
                     };
                     self.expect_op("]")?;
-                    return Ok(Expr::Comp {
-                        expr: Box::new(first),
-                        var,
-                        iter: Box::new(iter),
-                        cond,
-                    });
+                    return Ok(Expr::Comp { expr: Box::new(first), var, iter: Box::new(iter), cond });
                 }
                 let mut items = vec![first];
                 while self.is_op(",") {

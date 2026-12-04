@@ -40,11 +40,7 @@ pub struct BuildOpts {
 
 impl Default for BuildOpts {
     fn default() -> Self {
-        BuildOpts {
-            strict: true,
-            voxel_scale: 1.0,
-            max_cells: 6.0e8,
-        }
+        BuildOpts { strict: true, voxel_scale: 1.0, max_cells: 6.0e8 }
     }
 }
 
@@ -62,10 +58,7 @@ fn now_ms() -> f64 {
     #[cfg(not(target_arch = "wasm32"))]
     {
         use std::time::{SystemTime, UNIX_EPOCH};
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs_f64() * 1000.0)
-            .unwrap_or(0.0)
+        SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs_f64() * 1000.0).unwrap_or(0.0)
     }
     #[cfg(target_arch = "wasm32")]
     {
@@ -98,11 +91,7 @@ pub fn mesh_shape(node: &NodeRef, shape: &Shape, voxel: f64) -> Mesh {
         m.project(node, voxel, 2);
     }
     for st in &shape.mesh_strokes {
-        let w: Vec<f64> = m
-            .pos
-            .iter()
-            .map(|p| st.amt.clamp(0.0, 1.0) * Falloff::Smooth.w((*p - st.at).len() / st.r))
-            .collect();
+        let w: Vec<f64> = m.pos.iter().map(|p| st.amt.clamp(0.0, 1.0) * Falloff::Smooth.w((*p - st.at).len() / st.r)).collect();
         m.taubin(st.iters, Some(&w));
     }
     lap("smooth");
@@ -127,8 +116,7 @@ pub fn build(prog: Program, opts: &BuildOpts) -> Result<Scene, String> {
             return Err(format!("part '{name}' is empty"));
         }
         let voxel = shape.voxel.or(prog.voxel).unwrap_or(auto) * opts.voxel_scale;
-        let cells =
-            (b.size().x / voxel + 4.0) * (b.size().y / voxel + 4.0) * (b.size().z / voxel + 4.0);
+        let cells = (b.size().x / voxel + 4.0) * (b.size().y / voxel + 4.0) * (b.size().z / voxel + 4.0);
         if cells > opts.max_cells {
             return Err(format!(
                 "part '{name}': voxel {voxel} is too fine for a {:.3} x {:.3} x {:.3} part ({cells:.0} cells); use a bigger voxel",
@@ -139,6 +127,11 @@ pub fn build(prog: Program, opts: &BuildOpts) -> Result<Scene, String> {
         }
         let m = mesh_shape(&shape.node, shape, voxel);
         let inv = m.invariants();
+        if inv.faces == 0 {
+            return Err(format!(
+                "part '{name}' has no surface at this resolution (too thin for voxel {voxel:.4}, carved away, or folded off the -side?)"
+            ));
+        }
         if opts.strict && !inv.valid_solid() {
             return Err(format!(
                 "part '{name}' is not a valid solid (watertight={}, non-manifold edges={}, boundary edges={}, flipped={}, volume={:.4})",
@@ -146,29 +139,11 @@ pub fn build(prog: Program, opts: &BuildOpts) -> Result<Scene, String> {
             ));
         }
         if inv.components > 1 {
-            warnings.push(format!(
-                "part '{name}' has {} separate pieces; blend them or give each its own name",
-                inv.components
-            ));
+            warnings.push(format!("part '{name}' has {} separate pieces; blend them or give each its own name", inv.components));
         }
         let nrm = m.vertex_normals();
-        let material = shape.mat.clone().unwrap_or(Material {
-            name: name.clone(),
-            color: V3::splat(0.7),
-            metallic: 0.0,
-            roughness: 0.5,
-        });
-        parts.push(Part {
-            name: name.clone(),
-            shape: shape.clone(),
-            mesh: m,
-            nrm,
-            weights: None,
-            inv,
-            voxel,
-            material,
-            ms: now_ms() - t0,
-        });
+        let material = shape.mat.clone().unwrap_or(Material { name: name.clone(), color: V3::splat(0.7), metallic: 0.0, roughness: 0.5 });
+        parts.push(Part { name: name.clone(), shape: shape.clone(), mesh: m, nrm, weights: None, inv, voxel, material, ms: now_ms() - t0 });
     }
 
     // skeleton: explicit bones, then bones carried by parts
@@ -188,9 +163,10 @@ pub fn build(prog: Program, opts: &BuildOpts) -> Result<Scene, String> {
         // parts that carry bones get automatic weights; the biggest of them is the "body"
         for p in parts.iter_mut() {
             if let Some(bn) = &p.shape.attach {
-                let i = bones.iter().position(|b| &b.name == bn).ok_or_else(|| {
-                    format!("part '{}' is attached to unknown bone '{bn}'", p.name)
-                })?;
+                let i = bones
+                    .iter()
+                    .position(|b| &b.name == bn)
+                    .ok_or_else(|| format!("part '{}' is attached to unknown bone '{bn}'", p.name))?;
                 p.weights = Some(rig::rigid_weights(p.mesh.pos.len(), i as u16));
             } else if !p.shape.bones.is_empty() {
                 p.weights = Some(rig::auto_weights(&p.mesh.pos, &bones));
@@ -208,11 +184,7 @@ pub fn build(prog: Program, opts: &BuildOpts) -> Result<Scene, String> {
                 continue;
             }
             let w = match body {
-                Some(bi) => rig::transfer_weights(
-                    &parts[i].mesh.pos,
-                    &parts[bi].mesh.pos,
-                    parts[bi].weights.as_ref().unwrap(),
-                ),
+                Some(bi) => rig::transfer_weights(&parts[i].mesh.pos, &parts[bi].mesh.pos, parts[bi].weights.as_ref().unwrap()),
                 None => rig::auto_weights(&parts[i].mesh.pos, &bones),
             };
             parts[i].weights = Some(w);
@@ -225,14 +197,7 @@ pub fn build(prog: Program, opts: &BuildOpts) -> Result<Scene, String> {
             }
         }
     }
-    Ok(Scene {
-        parts,
-        bones,
-        poses: prog.poses,
-        references: prog.references,
-        unit: prog.unit.unwrap_or_else(|| "m".into()),
-        warnings,
-    })
+    Ok(Scene { parts, bones, poses: prog.poses, references: prog.references, unit: prog.unit.unwrap_or_else(|| "m".into()), warnings })
 }
 
 impl Scene {
@@ -291,11 +256,7 @@ impl Scene {
         }
         if !self.bones.is_empty() {
             let names: Vec<&str> = self.bones.iter().map(|b| b.name.as_str()).collect();
-            s += &format!(
-                "skeleton: {} bones: {}\n",
-                self.bones.len(),
-                names.join(", ")
-            );
+            s += &format!("skeleton: {} bones: {}\n", self.bones.len(), names.join(", "));
         }
         for p in &self.poses {
             s += &format!("pose: {}\n", p.name);

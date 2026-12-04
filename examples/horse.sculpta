@@ -1,5 +1,5 @@
 # Horse, rig-ready. Metres, Z up, head toward +X, ground at z = 0.
-# Everything is built on the +y side and folded with mirror(y), so strokes and legs appear on both sides.
+# Everything is built on the +y side and folded with fold(y), so strokes and legs appear on both sides.
 units("m")
 resolution(0.011)
 
@@ -35,7 +35,7 @@ body = blend(0.07, torso, neck, head, ear, fleg, hleg, rump, withers, chest, jow
   | deflate(at=(1.07, 0.105, 1.86), r=0.04, amt=0.012)
   | crease(path=bezier([(1.36, 0.040, 1.50), (1.385, 0.055, 1.47), (1.37, 0.045, 1.43)], 10), r=0.016, depth=0.016)
   | crease(path=bezier([(1.38, 0.0, 1.40), (1.33, 0.05, 1.405), (1.27, 0.055, 1.43)], 10), r=0.012, depth=0.01)
-  | mirror(y)
+  | fold(y)
   | mat("coat", color=coat, roughness=0.7)
 
 eye_l = sphere(0.024, at=(1.072, 0.098, 1.862)) | mat("eye", color=(0.03, 0.02, 0.02), roughness=0.1) | attach("head_1")

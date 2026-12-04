@@ -17,13 +17,7 @@ pub struct Bone {
 impl Bone {
     pub fn transformed(&self, a: &Affine) -> Bone {
         let s = a.m.r[0].len();
-        Bone {
-            head: a.apply(self.head),
-            tail: a.apply(self.tail),
-            r_head: self.r_head * s,
-            r_tail: self.r_tail * s,
-            ..self.clone()
-        }
+        Bone { head: a.apply(self.head), tail: a.apply(self.tail), r_head: self.r_head * s, r_tail: self.r_tail * s, ..self.clone() }
     }
 }
 
@@ -59,10 +53,7 @@ pub fn mirror_bones(bones: &[Bone], axis: usize) -> Vec<Bone> {
                 name: n.clone(),
                 head: refl(b.head),
                 tail: refl(b.tail),
-                parent: b
-                    .parent
-                    .as_ref()
-                    .map(|p| renamed.get(p).cloned().unwrap_or_else(|| p.clone())),
+                parent: b.parent.as_ref().map(|p| renamed.get(p).cloned().unwrap_or_else(|| p.clone())),
                 r_head: b.r_head,
                 r_tail: b.r_tail,
             });
@@ -82,21 +73,10 @@ pub fn merge_bones(into: &mut Vec<Bone>, more: &[Bone]) {
 
 /// Order bones so parents come before children; unknown parents become roots.
 pub fn sort_bones(bones: &[Bone]) -> Vec<Bone> {
-    let names: HashMap<&str, usize> = bones
-        .iter()
-        .enumerate()
-        .map(|(i, b)| (b.name.as_str(), i))
-        .collect();
+    let names: HashMap<&str, usize> = bones.iter().enumerate().map(|(i, b)| (b.name.as_str(), i)).collect();
     let mut done = vec![false; bones.len()];
     let mut out = Vec::with_capacity(bones.len());
-    fn visit(
-        i: usize,
-        bones: &[Bone],
-        names: &HashMap<&str, usize>,
-        done: &mut [bool],
-        out: &mut Vec<Bone>,
-        depth: usize,
-    ) {
+    fn visit(i: usize, bones: &[Bone], names: &HashMap<&str, usize>, done: &mut [bool], out: &mut Vec<Bone>, depth: usize) {
         if done[i] || depth > bones.len() {
             return;
         }
@@ -110,10 +90,7 @@ pub fn sort_bones(bones: &[Bone]) -> Vec<Bone> {
         if !done[i] {
             done[i] = true;
             let mut b = bones[i].clone();
-            if b.parent
-                .as_ref()
-                .is_some_and(|p| !names.contains_key(p.as_str()))
-            {
+            if b.parent.as_ref().is_some_and(|p| !names.contains_key(p.as_str())) {
                 b.parent = None;
             }
             out.push(b);
@@ -198,11 +175,7 @@ pub fn transfer_weights(pos: &[V3], src_pos: &[V3], src_w: &Weights) -> Weights 
     let (nx, ny, nz) = (dims(b.size().x), dims(b.size().y), dims(b.size().z));
     let key = |p: V3| -> (usize, usize, usize) {
         let q = (p - b.lo) / cell;
-        (
-            (q.x.max(0.0) as usize).min(nx - 1),
-            (q.y.max(0.0) as usize).min(ny - 1),
-            (q.z.max(0.0) as usize).min(nz - 1),
-        )
+        ((q.x.max(0.0) as usize).min(nx - 1), (q.y.max(0.0) as usize).min(ny - 1), (q.z.max(0.0) as usize).min(nz - 1))
     };
     let mut grid: HashMap<(usize, usize, usize), Vec<u32>> = HashMap::new();
     for (i, p) in src_pos.iter().enumerate() {
@@ -217,12 +190,7 @@ pub fn transfer_weights(pos: &[V3], src_pos: &[V3], src_w: &Weights) -> Weights 
                 for x in cx.saturating_sub(r)..=(cx + r).min(nx - 1) {
                     for y in cy.saturating_sub(r)..=(cy + r).min(ny - 1) {
                         for z in cz.saturating_sub(r)..=(cz + r).min(nz - 1) {
-                            let on_shell = x + r == cx
-                                || x == cx + r
-                                || y + r == cy
-                                || y == cy + r
-                                || z + r == cz
-                                || z == cz + r;
+                            let on_shell = x + r == cx || x == cx + r || y + r == cy || y == cy + r || z + r == cz || z == cz + r;
                             if r > 0 && !on_shell {
                                 continue;
                             }
@@ -257,19 +225,9 @@ pub fn rigid_weights(n: usize, bone: u16) -> Weights {
 
 /// World transform of every bone for a set of local rotations (degrees, about the bone head).
 pub fn pose_transforms(bones: &[Bone], rots: &[(String, V3)]) -> Vec<Affine> {
-    let idx: HashMap<&str, usize> = bones
-        .iter()
-        .enumerate()
-        .map(|(i, b)| (b.name.as_str(), i))
-        .collect();
+    let idx: HashMap<&str, usize> = bones.iter().enumerate().map(|(i, b)| (b.name.as_str(), i)).collect();
     let mut out: Vec<Option<Affine>> = vec![None; bones.len()];
-    fn get(
-        i: usize,
-        bones: &[Bone],
-        idx: &HashMap<&str, usize>,
-        rots: &[(String, V3)],
-        out: &mut Vec<Option<Affine>>,
-    ) -> Affine {
+    fn get(i: usize, bones: &[Bone], idx: &HashMap<&str, usize>, rots: &[(String, V3)], out: &mut Vec<Option<Affine>>) -> Affine {
         if let Some(a) = out[i] {
             return a;
         }
@@ -278,23 +236,14 @@ pub fn pose_transforms(bones: &[Bone], rots: &[(String, V3)]) -> Vec<Affine> {
             Some(&pi) if pi != i => get(pi, bones, idx, rots, out),
             _ => Affine::IDENTITY,
         };
-        let r = rots
-            .iter()
-            .find(|(n, _)| *n == b.name)
-            .map(|(_, r)| M3::euler_deg(*r))
-            .unwrap_or(M3::IDENTITY);
+        let r = rots.iter().find(|(n, _)| *n == b.name).map(|(_, r)| M3::euler_deg(*r)).unwrap_or(M3::IDENTITY);
         // local: rotate about the rest head
-        let local = Affine {
-            m: r,
-            t: b.head - r.mul_v(b.head),
-        };
+        let local = Affine { m: r, t: b.head - r.mul_v(b.head) };
         let a = parent.then_after(&local);
         out[i] = Some(a);
         a
     }
-    (0..bones.len())
-        .map(|i| get(i, bones, &idx, rots, &mut out))
-        .collect()
+    (0..bones.len()).map(|i| get(i, bones, &idx, rots, &mut out)).collect()
 }
 
 /// Linear blend skinning of positions.
@@ -325,22 +274,8 @@ mod tests {
     #[test]
     fn pose_rotates_child_with_parent() {
         let bones = vec![
-            Bone {
-                name: "a".into(),
-                head: V3::ZERO,
-                tail: v3(0.0, 0.0, 1.0),
-                parent: None,
-                r_head: 0.1,
-                r_tail: 0.1,
-            },
-            Bone {
-                name: "b".into(),
-                head: v3(0.0, 0.0, 1.0),
-                tail: v3(0.0, 0.0, 2.0),
-                parent: Some("a".into()),
-                r_head: 0.1,
-                r_tail: 0.1,
-            },
+            Bone { name: "a".into(), head: V3::ZERO, tail: v3(0.0, 0.0, 1.0), parent: None, r_head: 0.1, r_tail: 0.1 },
+            Bone { name: "b".into(), head: v3(0.0, 0.0, 1.0), tail: v3(0.0, 0.0, 2.0), parent: Some("a".into()), r_head: 0.1, r_tail: 0.1 },
         ];
         let xf = pose_transforms(&bones, &[("a".into(), v3(0.0, 90.0, 0.0))]);
         let tip = xf[1].apply(v3(0.0, 0.0, 2.0));

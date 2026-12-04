@@ -1,0 +1,66 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all --check
+      - run: cargo clippy --release --all-targets -- -D warnings
+      - run: cargo test --release
+      - name: Render the examples
+        run: |
+          mkdir -p out
+          for f in examples/*.sculpta; do
+            n=$(basename "$f" .sculpta)
+            cargo run --release -q -p sculpta-cli -- eval "$f" --render "out/$n.png" --poses "out/$n-poses.png" --out "out/$n.glb"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: renders
+          path: out/
+
+  wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build -p sculpta-wasm --target wasm32-unknown-unknown --profile release-small
+      - name: Size budget (1.5 MB)
+        run: |
+          f=target/wasm32-unknown-unknown/release-small/sculpta_wasm.wasm
+          size=$(stat -c %s "$f")
+          echo "sculpta.wasm: $size bytes"
+          test "$size" -lt 1572864
+      - name: Smoke test in Node
+        run: |
+          cp target/wasm32-unknown-unknown/release-small/sculpta_wasm.wasm crates/sculpta-wasm/js/sculpta.wasm
+          node --input-type=module -e "
+            import { readFileSync } from 'fs';
+            import { loadSculpta } from './crates/sculpta-wasm/js/sculpta.mjs';
+            const s = await loadSculpta(readFileSync('crates/sculpta-wasm/js/sculpta.wasm'));
+            const t0 = Date.now();
+            const r = s.eval(readFileSync('examples/horse.sculpta', 'utf8'));
+            console.log(r.text, 'in', Date.now() - t0, 'ms');
+            if (!r.ok) process.exit(1);
+            if (s.glb().length < 1000 || s.render(400).length < 1000) process.exit(1);
+          "
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sculpta-wasm
+          path: crates/sculpta-wasm/js/

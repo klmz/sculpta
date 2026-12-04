@@ -2,6 +2,20 @@
 
 A headless, deterministic sculpting engine in Rust: a short script (bones, soft shapes, sculpt strokes) becomes a clean, watertight, **rigged** mesh. Built so an LLM can sculpt organic models and people can steer them by pinning comments. A sibling of forma, not a fork: forma does hard-surface CAD, sculpta does living things.
 
+## Status (v0, engine-v0 branch)
+Done: M0, M1, M2, most of M3 and M4. Clay primitives and chains, smooth blend/carve/keep, mirror (union) and fold (one-sided), all strokes, marching tetrahedra (always manifold, fuzz-tested), QEM decimation, strict validation, automatic + transferred + rigid weights, poses, skinned glb (passes the Khronos validator), obj/stl, CPU renderer with reference overlay and silhouette score, CLI, C-ABI WASM build (358 KB) with JS loader, CI.
+
+Differences from the original plan:
+- Fewer crates: `sculpta` holds core, language, mesh, rig, io and render as modules; plus `sculpta-cli` and `sculpta-wasm`. Split later if a module grows a reason to stand alone.
+- WASM uses a plain C ABI and a 60-line JS loader instead of wasm-bindgen (no dependency, smaller).
+- `mirror` is a union with the reflection (what people expect); `fold` is the fast keep-the-+side version for creatures.
+- Mesher is marching tetrahedra, not marching cubes: no ambiguous cases, so manifold by construction.
+- Weights: radius-scaled distance for parts that carry bones, nearest-point transfer for everything else. Heat diffusion is still open.
+
+Open next: speed (horse: ~2 s native, ~3.7 s WASM; decimation and projection dominate), heat weights, MCP server, Forma Review integration, quad remesh, skeleton templates.
+
+Decisions taken while Joost was offline (easy to reverse): MIT OR Apache-2.0, own pipe grammar in the style of forma-pipe, Z-up scripts with Y-up glb, file extension `.sculpta`.
+
 ## Goals
 - Organic shapes that read as sculpted, not assembled: no seams, no boolean creases.
 - Ready to rig by construction: the skeleton the body is built on is exported as the armature, with skin weights.

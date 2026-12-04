@@ -229,10 +229,16 @@ impl Node {
 
     /// Field value at p. Exact-ish when the value is <= lim; otherwise returns something > lim.
     pub fn eval(&self, p: V3, lim: f64) -> f64 {
-        let bd = self.bounds.dist(p);
-        if bd > lim {
-            return bd;
+        // squared box distance first: the sqrt is only needed when the node is skipped
+        let bd2 = box_dist2(&self.bounds, p);
+        if lim < 0.0 || bd2 > lim * lim {
+            return bd2.sqrt();
         }
+        self.eval_in(p, lim)
+    }
+
+    /// [`Node::eval`] once the caller has checked that p is within `lim` of the bounds.
+    fn eval_in(&self, p: V3, lim: f64) -> f64 {
         match &self.kind {
             Kind::Sphere { c, r } => (p - *c).len() - r,
             Kind::Ellipsoid { inv, radii } => sd_ellipsoid(inv.apply(p), *radii),
@@ -248,15 +254,15 @@ impl Node {
                 let mut d = f64::INFINITY;
                 for kid in kids {
                     let l = clim.min(d + k);
-                    if kid.bounds.dist(p) > l {
+                    if l < 0.0 || box_dist2(&kid.bounds, p) > l * l {
                         continue;
                     }
-                    let v = kid.eval(p, l);
+                    let v = kid.eval_in(p, l);
                     d = smin(d, v, *k);
                 }
                 if d.is_infinite() {
                     // nothing within reach: any lower bound > lim will do
-                    bd.max(lim + 1e-9)
+                    self.bounds.dist(p).max(lim + 1e-9)
                 } else {
                     d
                 }
@@ -288,7 +294,22 @@ impl Node {
             }
             Kind::Offset { d, kid } => kid.eval(p, lim + d) - d,
             Kind::Paint { kid, .. } => kid.eval(p, lim),
-            Kind::Stroke { s, region, kid } => eval_stroke(s, region, kid, p, lim),
+            Kind::Stroke { .. } => {
+                // walk down strokes whose region does not hold p without recursing (same result)
+                let mut node = self;
+                while let Kind::Stroke { s, region, kid } = &node.kind {
+                    if box_dist2(region, p) > 0.0 {
+                        let d2 = box_dist2(&kid.bounds, p);
+                        if lim < 0.0 || d2 > lim * lim {
+                            return d2.sqrt();
+                        }
+                        node = kid;
+                    } else {
+                        return eval_stroke(s, kid, p, lim);
+                    }
+                }
+                node.eval_in(p, lim)
+            }
         }
     }
 
@@ -297,16 +318,58 @@ impl Node {
         self.color_inner(p, V3::splat(0.7))
     }
 
+    /// Colours at many points. Where the whole tree has one colour (one `mat`, no nested paint)
+    /// the per-point lookups are skipped.
+    pub fn colors(&self, pts: &[V3]) -> Vec<V3> {
+        match self.uniform_color(V3::splat(0.7)) {
+            Some(c) => vec![c; pts.len()],
+            None => pts.iter().map(|p| self.color(*p)).collect(),
+        }
+    }
+
+    /// The colour `color_inner` returns everywhere, if it does not depend on the point.
+    fn uniform_color(&self, base: V3) -> Option<V3> {
+        match &self.kind {
+            Kind::Paint { color, kid } => kid.uniform_color(*color),
+            Kind::Blend { kids, .. } => {
+                let mut c = None;
+                for k in kids {
+                    let kc = k.uniform_color(base)?;
+                    if c.is_some_and(|c| c != kc) {
+                        return None;
+                    }
+                    c = Some(kc);
+                }
+                Some(c.unwrap_or(base))
+            }
+            Kind::Carve { a, .. } | Kind::Keep { a, .. } => a.uniform_color(base),
+            Kind::Xform { kid, .. }
+            | Kind::Mirror { kid, .. }
+            | Kind::Fold { kid, .. }
+            | Kind::Offset { kid, .. }
+            | Kind::Stroke { kid, .. } => kid.uniform_color(base),
+            Kind::Sphere { .. } | Kind::Ellipsoid { .. } | Kind::RoundCone { .. } | Kind::RBox { .. } | Kind::Torus { .. } => Some(base),
+        }
+    }
+
     fn color_inner(&self, p: V3, base: V3) -> V3 {
         match &self.kind {
             Kind::Paint { color, kid } => kid.color_inner(p, *color),
             Kind::Blend { k, kids } => {
-                let lim = 1e9;
-                let vals: Vec<f64> = kids.iter().map(|c| c.eval(p, lim)).collect();
-                let dmin = vals.iter().cloned().fold(f64::INFINITY, f64::min);
+                // a kid farther than k above the closest one gets weight 0: evaluate with that
+                // limit (any value past it means "too far", exactly as an exact value would)
+                let kk = k.max(1e-6);
+                let mut dmin = f64::INFINITY;
+                let vals: Vec<f64> = kids
+                    .iter()
+                    .map(|c| {
+                        let v = c.eval(p, dmin + kk);
+                        dmin = dmin.min(v);
+                        v
+                    })
+                    .collect();
                 let mut acc = V3::ZERO;
                 let mut wsum = 0.0;
-                let kk = k.max(1e-6);
                 for (kid, v) in kids.iter().zip(vals) {
                     let t = ((v - dmin) / kk).min(1.0);
                     let w = (1.0 - t).powi(3);
@@ -377,10 +440,14 @@ pub fn stroke_region(s: &Stroke) -> Aabb {
     }
 }
 
-fn eval_stroke(s: &Stroke, region: &Aabb, kid: &Node, p: V3, lim: f64) -> f64 {
-    if region.dist(p) > 0.0 {
-        return kid.eval(p, lim);
-    }
+/// Squared Euclidean distance from p to the box (0 inside).
+#[inline]
+fn box_dist2(b: &Aabb, p: V3) -> f64 {
+    (b.lo - p).max(p - b.hi).max(V3::ZERO).len2()
+}
+
+/// A stroke at a point inside its region.
+fn eval_stroke(s: &Stroke, kid: &Node, p: V3, lim: f64) -> f64 {
     match s {
         Stroke::Inflate { at, r, amt, fall } => {
             let w = fall.w((p - *at).len() / r);

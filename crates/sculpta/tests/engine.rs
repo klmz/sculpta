@@ -84,7 +84,7 @@ fn fuzz_random_clay_is_always_a_closed_manifold() {
         let mut names = Vec::new();
         for i in 0..n {
             let (x, y, z) = (rng.r(-0.6, 0.6), rng.r(-0.6, 0.6), rng.r(-0.6, 0.6));
-            let line = match (rng.f() * 4.0) as usize {
+            let line = match (rng.f() * 5.0) as usize {
                 0 => format!("_s{i} = sphere({:.3}, at=({x:.3},{y:.3},{z:.3}))", rng.r(0.15, 0.5)),
                 1 => format!(
                     "_s{i} = capsule(({x:.3},{y:.3},{z:.3}), ({:.3},{:.3},{:.3}), {:.3}, {:.3})",
@@ -102,6 +102,28 @@ fn fuzz_random_clay_is_always_a_closed_manifold() {
                     rng.r(0.0, 90.0),
                     rng.r(0.0, 90.0),
                     rng.r(0.0, 90.0)
+                ),
+                3 => format!(
+                    "_s{i} = loft(bezier([({x:.3},{y:.3},{z:.3}), ({:.3},{:.3},{:.3}), ({:.3},{:.3},{:.3})]), [(0, {:.3}, {:.3}, {:.2}, 0), ({:.2}, {:.3}, {:.3}, {:.2}, {:.3}), (1, {:.3}, {:.3}, 2)], up=({:.2},{:.2},1), cap={:.2})",
+                    rng.r(-0.6, 0.6),
+                    rng.r(-0.6, 0.6),
+                    rng.r(-0.6, 0.6),
+                    rng.r(-0.6, 0.6),
+                    rng.r(-0.6, 0.6),
+                    rng.r(-0.6, 0.6),
+                    rng.r(0.05, 0.3),
+                    rng.r(0.05, 0.3),
+                    rng.r(1.0, 8.0),
+                    rng.r(0.2, 0.8),
+                    rng.r(0.05, 0.3),
+                    rng.r(0.05, 0.3),
+                    rng.r(1.5, 6.0),
+                    rng.r(-0.04, 0.04),
+                    rng.r(0.03, 0.2),
+                    rng.r(0.03, 0.2),
+                    rng.r(-1.0, 1.0),
+                    rng.r(-1.0, 1.0),
+                    rng.r(0.3, 1.5)
                 ),
                 _ => format!(
                     "_s{i} = box({:.3}, {:.3}, {:.3}, r={:.3}, at=({x:.3},{y:.3},{z:.3}))",
@@ -154,6 +176,28 @@ fn fuzz_random_clay_is_always_a_closed_manifold() {
             assert!(i.volume > 0.0, "case {case} inside out\n{s}");
         }
     }
+}
+
+#[test]
+fn lofts_mesh_to_closed_manifolds() {
+    // a horse-like head, a hoof and a sharply bent tube, each strict on its own and blended
+    let src = r#"
+resolution(0.012)
+head = loft(bezier([(0, 0, 0.6), (0.2, 0, 0.45), (0.42, 0, 0.18)]), [(0, 0.1, 0.13, 2.5, -0.02), (0.35, 0.085, 0.1, 3, -0.03), (0.8, 0.06, 0.07, 3.5, 0), (1, 0.065, 0.06, 2.5, -0.01)])
+hoof = loft(line((1, 0, 0.12), (1.01, 0, 0.0), 4), [(0, 0.05, 0.05, 2), (1, 0.065, 0.06, 3)], up=(1, 0, 0), cap=0.3)
+bent = loft([(0, 1, 0), (0.3, 1, 0), (0.3, 1.3, 0), (0.3, 1.3, 0.3)], [(0, 0.06, 0.04, 4), (1, 0.03, 0.05, 2)])
+both = blend(0.05, loft(smooth_path([(2, 0, 0), (2.3, 0, 0.2), (2.6, 0, 0)]), [(0, 0.08, 0.08), (1, 0.04, 0.06, 4)]), sphere(0.12, at=(2.3, 0, 0.1)))
+"#;
+    let s = eval(src, &quick()).unwrap();
+    assert_eq!(s.parts.len(), 4);
+    for p in &s.parts {
+        assert!(p.inv.valid_solid(), "{} is not a closed manifold", p.name);
+        assert_eq!(p.inv.components, 1, "{} fell apart", p.name);
+    }
+    let e = eval("body = loft([(0,0,0)], [(0, 0.1, 0.1)])\n", &quick()).err().unwrap();
+    assert!(e.contains("2 distinct points"), "{e}");
+    let e = eval("body = loft([(0,0,0), (1,0,0)], [(0, 0.1)])\n", &quick()).err().unwrap();
+    assert!(e.contains("(t, w, h"), "{e}");
 }
 
 #[test]

@@ -131,6 +131,7 @@ pub fn table() -> Vec<(&'static str, Builtin)> {
         ("box", f_box),
         ("torus", f_torus),
         ("chain", f_chain),
+        ("loft", f_loft),
         // combining
         ("blend", f_blend),
         ("add", f_add),
@@ -469,6 +470,24 @@ b!(f_chain, |_i, a| {
     let mut s = Shape::of(node);
     s.bones = bones;
     Ok(Val::Shape(Rc::new(s)))
+});
+
+b!(f_loft, |_i, a| {
+    // loft(path, [(t, w, h, n=2, dz=0), ...], up=(0,0,1), cap=1)
+    let path = pts_of(&a.get("path", 0).ok_or("missing path (a list of points, e.g. bezier([...]))")?)?;
+    let secs = a.get("sections", 1).ok_or("missing sections: [(t, w, h, n, dz), ...]")?;
+    let up = a.v3_or("up", 2, v3(0.0, 0.0, 1.0))?;
+    let cap = a.num_or("cap", 3, 1.0)?;
+    let mut st = Vec::new();
+    for s in secs.list()?.iter() {
+        let l = s.list().map_err(|_| "each section is (t, w, h, n=2, dz=0)")?;
+        if l.len() < 3 || l.len() > 5 {
+            return Err("each section is (t, w, h, n=2, dz=0)".into());
+        }
+        let g = |k: usize, d: f64| -> Result<f64, String> { l.get(k).map(|v| v.num()).unwrap_or(Ok(d)) };
+        st.push(field::Station { t: g(0, 0.0)?, w: g(1, 0.0)?, h: g(2, 0.0)?, n: g(3, 2.0)?, dz: g(4, 0.0)? });
+    }
+    Ok(shape_val(field::loft(&path, st, up, cap)?))
 });
 
 /// Bone name for segment i of a chain: "leg_l" -> "leg_1_l" (side suffix stays last).

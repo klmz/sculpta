@@ -75,8 +75,10 @@ pub fn polygonize(root: &Node, voxel: f64) -> Mesh {
     let bs = BLOCK;
     let half_diag = (3.0f64).sqrt() * (bs as f64) * h * 0.5;
     let safety = 1.25 * half_diag + 2.0 * h;
-    let sub_safety = 1.25 * (3.0f64).sqrt() * (SUB as f64) * h * 0.5 + 2.0 * h;
-    let quad_safety = 1.25 * (3.0f64).sqrt() * (2 * SUB) as f64 * h * 0.5 + 2.0 * h;
+    // strokes (flatten, grab, ...) and lofts can change faster than true distance, so the
+    // small-block skips use a wider margin than the 1.25 a pure distance field would need
+    let sub_safety = 2.5 * (3.0f64).sqrt() * (SUB as f64) * h * 0.5 + 2.0 * h;
+    let quad_safety = 2.5 * (3.0f64).sqrt() * (2 * SUB) as f64 * h * 0.5 + 2.0 * h;
     let lim = 2.0 * h;
     let side = bs + 1;
     let vi = |a: usize, b: usize, c: usize| a + b * side + c * side * side;

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/sculpta", "crates/sculpta-cli", "crates/sculpta-wasm"]
+members = ["crates/sculpta", "crates/sculpta-cli", "crates/sculpta-mcp", "crates/sculpta-wasm"]
 
 [workspace.package]
 version = "0.1.0"

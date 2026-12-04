@@ -6,43 +6,65 @@ resolution(0.011)
 coat = (0.42, 0.25, 0.13)
 dark = (0.08, 0.06, 0.05)
 
+# ---- head frame: P = poll (top of the head between the ears), hd = down the face (about 47 degrees
+# below horizontal), hu = out of the forehead. H(s, v, y) is a point s along the face, v above the face axis.
+P  = (0.98, 0, 1.97)
+hd = (0.682, 0, -0.731)
+hu = (0.731, 0, 0.682)
+def H(s, v, y=0) = P + hd * s + hu * v + (0, y, 0)
+
 # ---- skeleton-carrying flesh: chain((x, y, z, radius) ...) makes round cones and one bone per segment
-torso = chain([(-0.74, 0, 1.24, 0.25), (-0.40, 0, 1.18, 0.29), (0.00, 0, 1.13, 0.32), (0.36, 0, 1.17, 0.30), (0.62, 0, 1.20, 0.23)], name="torso", k=0.1)
-neck  = chain([(0.56, 0, 1.30, 0.21), (0.76, 0, 1.62, 0.15), (0.94, 0, 1.90, 0.105)], name="neck", parent="torso_4", k=0.08)
-head  = chain([(0.97, 0, 1.94, 0.10), (1.09, 0, 1.79, 0.098), (1.27, 0, 1.55, 0.066), (1.34, 0, 1.46, 0.068)], name="head", parent="neck_2", k=0.06)
-ear   = chain([(0.955, 0.065, 1.99, 0.03), (0.94, 0.085, 2.13, 0.007)], name="ear_l", parent="head_1")
+torso = chain([(-0.74, 0, 1.26, 0.22), (-0.40, 0, 1.22, 0.24), (0.00, 0, 1.17, 0.26), (0.36, 0, 1.18, 0.26), (0.62, 0, 1.20, 0.2)], name="torso", k=0.1)
+neck  = chain([(0.56, 0, 1.38, 0.13), (0.72, 0, 1.65, 0.085), (0.89, 0, 1.89, 0.06)], name="neck", parent="torso_4", k=0.08)
 fleg  = chain([(0.50, 0.15, 1.08, 0.12), (0.48, 0.155, 0.92, 0.095), (0.50, 0.16, 0.52, 0.056), (0.51, 0.16, 0.17, 0.05), (0.545, 0.16, 0.075, 0.046)], name="fleg_l", parent="torso_4", k=0.04)
 hleg  = chain([(-0.60, 0.15, 1.18, 0.19), (-0.44, 0.155, 0.90, 0.115), (-0.70, 0.155, 0.58, 0.066), (-0.665, 0.155, 0.17, 0.05), (-0.625, 0.155, 0.075, 0.046)], name="hleg_l", parent="torso_1", k=0.05)
+# head bones without flesh (the lofts below are the flesh); eyes ride on head_1
+bone("head_1", H(0.0, -0.12), H(0.28, -0.11), parent="neck_2", r=0.13)
+bone("head_2", H(0.28, -0.11), H(0.58, -0.10), parent="head_1", r=0.08)
 
-# ---- extra masses (no bones): hindquarters, withers, chest, jowl, thigh, gaskin, forearm
-rump    = ellipsoid(0.26, 0.24, 0.24, at=(-0.62, 0.06, 1.32))
-withers = ellipsoid(0.20, 0.12, 0.12, at=(0.40, 0, 1.43), rot=(0, -10, 0))
-chest   = ellipsoid(0.12, 0.17, 0.20, at=(0.62, 0, 1.13))
-jowl    = ellipsoid(0.11, 0.09, 0.12, at=(1.00, 0.02, 1.80), rot=(0, -35, 0))
+# ---- lofts: loft(path, [(t, half-width, half-height, squareness n, shift dz), ...])
+# barrel: deepest at the girth behind the elbows, belly rising to a tucked flank, narrower chest
+barrel = loft(smooth_path([(-0.90, 0, 1.31), (-0.40, 0, 1.24), (0.20, 0, 1.18), (0.70, 0, 1.22)]),
+  [(0, 0.16, 0.18, 2.2), (0.15, 0.24, 0.26, 2.4, 0.02), (0.35, 0.27, 0.26, 2.3, 0.03), (0.6, 0.30, 0.31, 2.2, -0.02), (0.8, 0.27, 0.34, 2.4, -0.05), (1, 0.18, 0.26, 2.5, -0.04)], cap=0.5)
+# neck: deep at the base, arched crest, slim at the throatlatch
+neckflesh = loft(smooth_path([(0.52, 0, 1.42), (0.70, 0, 1.70), (0.88, 0, 1.91)]), [(0, 0.15, 0.25, 2.2, 0.01), (0.5, 0.10, 0.135, 2.2, 0.03), (1, 0.07, 0.085, 2.2, 0.01)], up=(-1, 0, 1))
+# skull and face: broad flat forehead, narrowing nasal bone, squarish muzzle
+skull = loft(line(H(0.03, -0.075), H(0.55, -0.085), 12),
+  [(0, 0.075, 0.07, 2.5), (0.2, 0.11, 0.08, 4), (0.45, 0.085, 0.075, 3.5), (0.8, 0.052, 0.068, 3.5), (0.94, 0.062, 0.07, 3, -0.005), (1, 0.06, 0.065, 3, -0.01)], cap=0.7)
+# lower jaw: round, deep jowl plates at the back converging to the chin
+jaw = loft(smooth_path([H(0.11, -0.17), H(0.3, -0.155), H(0.53, -0.14)]),
+  [(0, 0.085, 0.10, 2.2), (0.15, 0.095, 0.105, 2.3), (0.45, 0.072, 0.055, 3), (0.85, 0.048, 0.035, 2.5), (1, 0.045, 0.035, 2.2)], cap=1)
+lip = ellipsoid(0.04, 0.045, 0.028, at=H(0.565, -0.16), rot=(0, 47, 0))
+# ears: pointed, set on top; the thin chain inside carries the bone
+earflesh = loft(smooth_path([H(-0.01, -0.02, 0.07), H(-0.045, 0.05, 0.09), H(-0.06, 0.13, 0.115)]), [(0, 0.036, 0.024, 2), (0.4, 0.04, 0.02, 2.5), (1, 0.008, 0.006, 2)], up=(1, 0, 0), cap=1.5)
+ear = chain([(H(-0.02, 0.0)[0], 0.07, H(-0.02, 0.0)[2], 0.012), (H(-0.055, 0.11)[0], 0.11, H(-0.055, 0.11)[2], 0.006)], name="ear_l", parent="head_1")
+
+# ---- extra masses (no bones): hindquarters, withers, thigh, gaskin, forearm
+rump    = ellipsoid(0.24, 0.20, 0.22, at=(-0.64, 0.07, 1.33))
+withers = ellipsoid(0.20, 0.11, 0.12, at=(0.38, 0, 1.43), rot=(0, -10, 0))
 thigh   = ellipsoid(0.20, 0.09, 0.24, at=(-0.55, 0.20, 1.02), rot=(0, 15, 0))
 gaskin  = ellipsoid(0.09, 0.06, 0.15, at=(-0.60, 0.16, 0.75), rot=(0, -35, 0))
 forearm = ellipsoid(0.075, 0.06, 0.17, at=(0.485, 0.16, 0.80))
-neckbase = ellipsoid(0.17, 0.13, 0.24, at=(0.64, 0, 1.40), rot=(0, -35, 0))
-lip     = ellipsoid(0.06, 0.055, 0.035, at=(1.29, 0, 1.425), rot=(0, -30, 0))
 
-body = blend(0.07, torso, neck, head, ear, fleg, hleg, rump, withers, chest, jowl, thigh, gaskin, forearm, neckbase, lip)
+_head = blend(0.04, skull, jaw, lip, earflesh, ear)
+  | inflate(at=H(0.15, -0.02, 0.098), r=0.05, amt=0.008)                                     # eye orbit
+  | ridge(path=bezier([H(0.12, -0.005, 0.09), H(0.15, 0.0, 0.105), H(0.18, -0.01, 0.095)], 8), r=0.02, height=0.006, falloff="smooth")  # brow
+  | inflate(at=H(0.55, -0.075, 0.05), r=0.035, amt=0.01)                                    # nostril flare
+  | crease(path=bezier([H(0.565, -0.06, 0.035), H(0.585, -0.085, 0.05), H(0.58, -0.115, 0.04)], 10), r=0.018, depth=0.016, falloff="smooth")  # nostril
+  | crease(path=bezier([H(0.585, -0.148, 0.0), H(0.565, -0.145, 0.05), H(0.515, -0.142, 0.052)], 10), r=0.012, depth=0.007, falloff="smooth")  # mouth
+
+body = blend(0.07, torso, barrel, neck, neckflesh, _head, fleg, hleg, rump, withers, thigh, gaskin, forearm)
   # muscle and bone landmarks
   | inflate(at=(0.56, 0.20, 1.24), r=0.16, amt=0.02)                 # shoulder
-  | inflate(at=smooth_path([(0.55, 0, 1.62), (0.70, 0, 1.77), (0.85, 0, 1.93)], 2), r=0.12, amt=0.025)  # arched crest
   | inflate(at=(-0.66, 0.20, 1.36), r=0.18, amt=0.015)               # point of hip / croup
   | crease(path=smooth_path([(-0.88, 0.04, 1.35), (-0.74, 0.17, 1.30), (-0.62, 0.26, 1.10)]), r=0.05, depth=0.008, falloff="smooth")  # hamstring line
   | crease(path=smooth_path([(0.66, 0.22, 1.38), (0.60, 0.23, 1.12), (0.55, 0.19, 0.98)]), r=0.04, depth=0.008, falloff="smooth")    # shoulder blade edge
   | crease(path=smooth_path([(0.12, 0.29, 0.90), (-0.25, 0.30, 0.93)]), r=0.05, depth=0.006, falloff="smooth")                       # belly line
-  # head: flat cheeks, eye socket, nostrils, mouth
-  | flatten(at=(1.08, 0.115, 1.76), r=0.11, normal=(0, 1, 0), amt=0.7)
-  | deflate(at=(1.07, 0.105, 1.86), r=0.04, amt=0.012)
-  | crease(path=bezier([(1.345, 0.045, 1.51), (1.385, 0.06, 1.475), (1.365, 0.05, 1.435)], 10), r=0.02, depth=0.022)
-  | crease(path=bezier([(1.36, 0.0, 1.435), (1.32, 0.05, 1.44), (1.25, 0.055, 1.46)], 10), r=0.012, depth=0.012)
   | fold(y)
   | mat("coat", color=coat, roughness=0.7)
 
-eye_l = sphere(0.024, at=(1.072, 0.098, 1.862)) | mat("eye", color=(0.03, 0.02, 0.02), roughness=0.1) | attach("head_1")
-eye_r = sphere(0.024, at=(1.072, -0.098, 1.862)) | mat("eye", color=(0.03, 0.02, 0.02), roughness=0.1) | attach("head_1")
+eye_l = ellipsoid(0.028, 0.02, 0.022, at=H(0.152, -0.036, 0.104), rot=(0, 47, 0)) | mat("eye", color=(0.03, 0.02, 0.02), roughness=0.1) | attach("head_1")
+eye_r = ellipsoid(0.028, 0.02, 0.022, at=H(0.152, -0.036, -0.104), rot=(0, 47, 0)) | mat("eye", color=(0.03, 0.02, 0.02), roughness=0.1) | attach("head_1")
 
 def hoof(x, y, bone) = capsule((x, y, 0.07), (x + 0.012, y, 0.03), 0.05, 0.064)
   | carve(box(0.4, 0.4, 0.2, at=(x, y, -0.1)))
@@ -52,10 +74,11 @@ hoof_fr = hoof(0.545, -0.16, "fleg_4_r")
 hoof_hl = hoof(-0.625, 0.155, "hleg_4_l")
 hoof_hr = hoof(-0.625, -0.155, "hleg_4_r")
 
-mane = chain([(0.40, 0, 1.53, 0.025), (0.63, 0, 1.70, 0.04), (0.85, 0, 1.95, 0.035), (0.95, 0, 2.03, 0.025), (1.03, 0, 1.96, 0.022)], k=0.03)
+mane = loft(smooth_path([(0.34, 0, 1.53), (0.57, 0, 1.80), (0.80, 0, 1.975), (0.93, 0, 1.995)]), [(0, 0.012, 0.03), (0.2, 0.022, 0.05, 2.5), (0.8, 0.022, 0.04, 2.5), (1, 0.016, 0.02)], up=(-1, 0, 1))
   | mat("hair", color=dark, roughness=0.9)
-tail = chain([(-0.85, 0, 1.42, 0.035), (-0.95, 0, 1.33, 0.04), (-1.00, 0, 1.05, 0.055), (-0.97, 0, 0.62, 0.075)], name="tail", parent="torso_1", k=0.04)
+tail = chain([(-0.88, 0, 1.40, 0.03), (-0.97, 0, 1.28, 0.03), (-1.01, 0, 1.0, 0.03)], name="tail", parent="torso_1", k=0.02)
+  | add(loft(smooth_path([(-0.86, 0, 1.43), (-0.96, 0, 1.30), (-1.01, 0, 1.0), (-0.99, 0, 0.62)]), [(0, 0.03, 0.035), (0.2, 0.035, 0.045), (0.75, 0.05, 0.08, 2.5), (1, 0.04, 0.065)], up=(-1, 0, 0), cap=0.6), k=0.02)
   | mat("hair", color=dark, roughness=0.9)
 
 pose("walk", fleg_1_l=(0, -18, 0), fleg_3_l=(0, 30, 0), fleg_1_r=(0, 14, 0), hleg_1_l=(0, 16, 0), hleg_1_r=(0, -14, 0), hleg_3_r=(0, 25, 0), neck_1=(0, 8, 0))
-pose("graze", neck_1=(0, 45, 0), neck_2=(0, 20, 0), head_1=(0, 10, 0))
+pose("graze", neck_1=(0, 50, 0), neck_2=(0, 15, 0), head_1=(0, -30, 0))

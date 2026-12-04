@@ -131,6 +131,7 @@ pub fn table() -> Vec<(&'static str, Builtin)> {
         ("box", f_box),
         ("torus", f_torus),
         ("chain", f_chain),
+        ("loft", f_loft),
         // combining
         ("blend", f_blend),
         ("add", f_add),
@@ -165,6 +166,9 @@ pub fn table() -> Vec<(&'static str, Builtin)> {
         ("resolution", f_resolution),
         ("reference", f_reference),
         ("print", f_print),
+        // rigging settings and skeleton templates
+        ("rig", f_rig),
+        ("quadruped", super::templates::f_quadruped),
     ]
 }
 
@@ -471,6 +475,24 @@ b!(f_chain, |_i, a| {
     Ok(Val::Shape(Rc::new(s)))
 });
 
+b!(f_loft, |_i, a| {
+    // loft(path, [(t, w, h, n=2, dz=0), ...], up=(0,0,1), cap=1)
+    let path = pts_of(&a.get("path", 0).ok_or("missing path (a list of points, e.g. bezier([...]))")?)?;
+    let secs = a.get("sections", 1).ok_or("missing sections: [(t, w, h, n, dz), ...]")?;
+    let up = a.v3_or("up", 2, v3(0.0, 0.0, 1.0))?;
+    let cap = a.num_or("cap", 3, 1.0)?;
+    let mut st = Vec::new();
+    for s in secs.list()?.iter() {
+        let l = s.list().map_err(|_| "each section is (t, w, h, n=2, dz=0)")?;
+        if l.len() < 3 || l.len() > 5 {
+            return Err("each section is (t, w, h, n=2, dz=0)".into());
+        }
+        let g = |k: usize, d: f64| -> Result<f64, String> { l.get(k).map(|v| v.num()).unwrap_or(Ok(d)) };
+        st.push(field::Station { t: g(0, 0.0)?, w: g(1, 0.0)?, h: g(2, 0.0)?, n: g(3, 2.0)?, dz: g(4, 0.0)? });
+    }
+    Ok(shape_val(field::loft(&path, st, up, cap)?))
+});
+
 /// Bone name for segment i of a chain: "leg_l" -> "leg_1_l" (side suffix stays last).
 fn side_name(name: &str, i: usize, n: usize) -> String {
     if n == 1 {
@@ -516,6 +538,7 @@ fn combine_meta(shapes: &[Rc<Shape>], node: field::NodeRef) -> Shape {
         s.smooth = s.smooth.or(sh.smooth);
         s.tris = s.tris.or(sh.tris);
         s.mesh_strokes.extend(sh.mesh_strokes.iter().cloned());
+        s.weights = s.weights.or(sh.weights);
     }
     s
 }
@@ -828,6 +851,33 @@ b!(f_reference, |it, a| {
     it.prog.references.push(RefDecl { view, file, height, center, ground, opacity });
     Ok(Val::None)
 });
+/// `shape | rig(weights="heat"|"distance")` for one part, or `rig(weights=...)` as the scene default.
+fn f_rig(it: &mut Interp, pos: Vec<Val>, named: Vec<(String, Val)>) -> R {
+    let shape = match pos.first() {
+        Some(Val::Shape(s)) => Some(s.clone()),
+        Some(o) => return Err(format!("rig: expected a shape, got a {}", o.type_name())),
+        None => None,
+    };
+    let mut mode = None;
+    for (n, v) in &named {
+        match n.as_str() {
+            "weights" => mode = Some(rig::WeightMode::parse(&v.str()?)?),
+            _ => return Err(format!("unknown argument '{n}'")),
+        }
+    }
+    match shape {
+        Some(s) => {
+            let mut out = (*s).clone();
+            out.weights = mode.or(out.weights);
+            Ok(Val::Shape(Rc::new(out)))
+        }
+        None => {
+            it.prog.weights = mode.or(it.prog.weights);
+            Ok(Val::None)
+        }
+    }
+}
+
 fn f_print(_i: &mut Interp, pos: Vec<Val>, _n: Vec<(String, Val)>) -> R {
     let s: Vec<String> = pos.iter().map(show).collect();
     eprintln!("{}", s.join(" "));

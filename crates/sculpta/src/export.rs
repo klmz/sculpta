@@ -52,6 +52,11 @@ impl Buf {
     }
 }
 
+fn srgb_to_linear(c: f64) -> f32 {
+    let c = c.clamp(0.0, 1.0);
+    (if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }) as f32
+}
+
 fn f32s(v: &[f32]) -> Vec<u8> {
     v.iter().flat_map(|x| x.to_le_bytes()).collect()
 }
@@ -116,7 +121,8 @@ pub fn glb(scene: &Scene) -> Vec<u8> {
         let nf: Vec<f32> = part.nrm.iter().flat_map(|n| to_gltf(*n, 1.0)).collect();
         let vn = b.add(&f32s(&nf), Some(34962));
         let an = b.acc(vn, 5126, pos.len(), "VEC3", None, false);
-        let cf: Vec<f32> = m.col.iter().flat_map(|c| [c.x as f32, c.y as f32, c.z as f32]).collect();
+        // script colours are sRGB; glTF vertex colours are linear
+        let cf: Vec<f32> = m.col.iter().flat_map(|c| [srgb_to_linear(c.x), srgb_to_linear(c.y), srgb_to_linear(c.z)]).collect();
         let vc = b.add(&f32s(&cf), Some(34962));
         let ac = b.acc(vc, 5126, pos.len(), "VEC3", None, false);
         let idx: Vec<u8> = m.tri.iter().flatten().flat_map(|i| i.to_le_bytes()).collect();

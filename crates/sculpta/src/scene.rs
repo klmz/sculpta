@@ -171,7 +171,36 @@ pub fn build(prog: Program, opts: &BuildOpts) -> Result<Scene, String> {
                     .ok_or_else(|| format!("part '{}' is attached to unknown bone '{bn}'", p.name))?;
                 p.weights = Some(rig::rigid_weights(p.mesh.pos.len(), i as u16));
             } else if !p.shape.bones.is_empty() {
-                p.weights = Some(rig::auto_weights(&p.mesh.pos, &bones));
+                let mode = p.shape.weights.or(prog.weights).unwrap_or(rig::WeightMode::Heat);
+                let t0 = now_ms();
+                p.weights = Some(match mode {
+                    rig::WeightMode::Distance => rig::auto_weights(&p.mesh.pos, &bones),
+                    rig::WeightMode::Heat => {
+                        // "inside" = within a quarter voxel of the solid, so bones just under thin skin still count
+                        let node = p.shape.node.clone();
+                        let tol = 0.25 * p.voxel;
+                        let inside = move |q: V3| node.eval(q, tol) < tol;
+                        // heat comes from the part's own bones and explicit bone(...)s, not from other parts' chains
+                        let active: Vec<bool> =
+                            bones.iter().map(|b| p.shape.bones.iter().chain(prog.bones.iter()).any(|x| x.name == b.name)).collect();
+                        let (w, st) = rig::heat_weights(&p.mesh.pos, &p.mesh.tri, &p.nrm, &bones, &active, &inside);
+                        if std::env::var("SCULPTA_PROFILE").is_ok() {
+                            eprintln!(
+                                "  heat weights '{}': {:.0} ms ({} verts, {} bones, region {} verts, CG iters max {} total {}, {} hidden)",
+                                p.name,
+                                now_ms() - t0,
+                                st.verts,
+                                st.bones_solved,
+                                st.region_verts,
+                                st.max_iters,
+                                st.total_iters,
+                                st.hidden
+                            );
+                        }
+                        w
+                    }
+                });
+                p.ms += now_ms() - t0;
             }
         }
         let body = parts

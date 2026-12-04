@@ -1,6 +1,6 @@
 # Working on sculpta
 
-- Rust workspace: `crates/sculpta` (engine + language), `crates/sculpta-cli` (`sculpta` binary), `crates/sculpta-wasm` (C-ABI WebAssembly build + `js/sculpta.mjs` loader).
+- Rust workspace: `crates/sculpta` (engine + language), `crates/sculpta-cli` (`sculpta` binary), `crates/sculpta-mcp` (`sculpta-mcp` stdio MCP server, own tiny JSON in `json.rs`), `crates/sculpta-wasm` (C-ABI WebAssembly build + `js/sculpta.mjs` loader). The Claude skill is `skills/sculpta/SKILL.md`; keep it in step with `SPEC.md`.
 - Build and check: `cargo fmt --all && cargo clippy --all-targets -- -D warnings && cargo test --release`.
 - Try a model: `cargo run --release -p sculpta-cli -- eval examples/horse.sculpta --render out.png --poses poses.png --out out.glb`.
 - The language reference is `SPEC.md` (also `sculpta spec`); keep it short and update it with every language change.

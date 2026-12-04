@@ -32,6 +32,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "sculpta-mcp"
+version = "0.1.0"
+dependencies = [
+ "sculpta",
+]
+
+[[package]]
 name = "sculpta-wasm"
 version = "0.1.0"
 dependencies = [
